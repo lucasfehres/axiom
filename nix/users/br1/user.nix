@@ -15,7 +15,7 @@
       ++ lib.optionals (config.axiom.host.portable) [ "networkmanager" ];
 
     packages = with pkgs; []
-      ++ lib.optionals (config.axiom.host.gui) [ nur.repos.Ev357.helium ];
+      ++ lib.optionals (config.axiom.host.gui) [ (callPackage ../helium.nix { }) ];
   };
 
   home-manager.users.br1 = { pkgs, ... }: {

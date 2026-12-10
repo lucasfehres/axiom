@@ -17,7 +17,7 @@
       ++ lib.optionals (config.axiom.host.gui) [ "wireshark" ];
 
     packages = with pkgs; []
-      ++ lib.optionals (config.axiom.host.gui) [ nur.repos.Ev357.helium ];
+      ++ lib.optionals (config.axiom.host.gui) [ (callPackage ../helium.nix { }) ];
 
     openssh.authorizedKeys.keys = [
       # main
