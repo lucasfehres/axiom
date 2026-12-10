@@ -21,6 +21,14 @@ kubeconform_args=(
 
 failed=0
 
+# the CI cluster only catches Gateway API incompatibilities (e.g. a Traefik bump) if it has the CRDs production has
+docs_version=$(grep -o 'gateway-api/v[0-9.]*' docs/Kubernetes.md | sort -u | tr '\n' ' ')
+ci_version=gateway-api/$(sed -n 's/^gateway_api_version=//p' ci/kind-up.sh)
+if [ "$docs_version" != "$ci_version " ]; then
+    echo "Gateway API version mismatch: docs/Kubernetes.md has '$docs_version', ci/kind-up.sh has '$ci_version'" >&2
+    failed=1
+fi
+
 echo "::group::flux build + kubeconform"
 for file in flux/clusters/*/*.yaml; do
     # the flux-system dirs are Flux's own generated bootstrap files

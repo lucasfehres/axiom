@@ -7,6 +7,8 @@ spec:
         - try:
               - apply:
                     file: whoami.yaml
+              - apply:
+                    file: gateway.yaml
               - assert:
                     resource:
                         apiVersion: apps/v1
@@ -15,17 +17,59 @@ spec:
                             name: whoami
                         status:
                             availableReplicas: 1
-              # Traefik's hostPort 80 is mapped to localhost:8080 by ci/kind-config.yaml
+
+              # Traefik's Gateway API provider must be running and accepting our objects. A Ready pod says
+              # nothing about that: with unsupported Gateway API CRDs the pod stays up while every Gateway
+              # silently stops being served.
+              - assert:
+                    resource:
+                        apiVersion: gateway.networking.k8s.io/v1
+                        kind: GatewayClass
+                        metadata:
+                            name: traefik
+                        status:
+                            (conditions[?type == 'Accepted'].status): ["True"]
+              - assert:
+                    resource:
+                        apiVersion: gateway.networking.k8s.io/v1
+                        kind: Gateway
+                        metadata:
+                            name: ci
+                        status:
+                            (conditions[?type == 'Accepted'].status): ["True"]
+                            (listeners[*].conditions[?type == 'Accepted'][].status): ["True", "True"]
+              - assert:
+                    resource:
+                        apiVersion: gateway.networking.k8s.io/v1
+                        kind: HTTPRoute
+                        metadata:
+                            name: whoami
+                        status:
+                            (parents[0].conditions[?type == 'Accepted'].status): ["True"]
+                            (parents[0].conditions[?type == 'ResolvedRefs'].status): ["True"]
+
+              # and actually route traffic; ci/kind-config.yaml maps the hostPorts 80 and 443 to localhost
               - script:
                     content: |
                         for _ in $(seq 1 30); do
-                            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: whoami.ci.test' http://127.0.0.1:8080/ || true)
-                            [ "$code" = 200 ] && exit 0
+                            http=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: whoami.ci.test' http://127.0.0.1:8080/ || true)
+                            https=$(curl -sk -o /dev/null -w '%{http_code}' --resolve whoami.ci.test:8443:127.0.0.1 https://whoami.ci.test:8443/ || true)
+                            [ "$http" = 200 ] && [ "$https" = 200 ] && exit 0
                             sleep 2
                         done
-                        echo "expected 200 for the whoami host, last status: $code" >&2
+                        echo "expected 200 over HTTP and HTTPS, got: http=$http https=$https" >&2
                         exit 1
               - script:
                     content: |
                         code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: unknown.ci.test' http://127.0.0.1:8080/ || true)
                         [ "$code" = 404 ] || { echo "expected 404 for an unknown host, got: $code" >&2; exit 1; }
+
+              # Traefik logs problems with the Gateway API (such as an unsupported CRD version) and carries on
+              - script:
+                    content: |
+                        errors=$(kubectl logs -n kube-system daemonset/traefik | grep -E ' ERR |level=error|"level":"error"' | grep -iE 'gateway|tlsroute|httproute|referencegrant|kubernetes' || true)
+                        if [ -n "$errors" ]; then
+                            echo "Traefik logged Gateway API/Kubernetes errors:" >&2
+                            echo "$errors" >&2
+                            exit 1
+                        fi

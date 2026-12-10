@@ -16,7 +16,9 @@ cluster=${CI_KIND_CLUSTER:-axiom-ci}
 # Use a kubeconfig that only knows the kind cluster, so nothing below can reach another cluster
 # (kubectl and flux read KUBECONFIG; an unset or shared one could point at a real cluster)
 export KUBECONFIG=${CI_KUBECONFIG:-$root/ci/.kubeconfig}
-gateway_api=https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.4.1/config/crd
+# must be the version that production got by hand (docs/Kubernetes.md), which ci/lint.sh checks
+gateway_api_version=v1.4.1
+gateway_api=https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/$gateway_api_version/config/crd
 
 url=${CI_GIT_URL:-$(git remote get-url origin)}
 ref=${CI_GIT_REF:-$(git rev-parse --abbrev-ref HEAD)}
