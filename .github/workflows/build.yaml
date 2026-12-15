@@ -1,110 +1,113 @@
 name: Build
 on: [push, workflow_dispatch]
 jobs:
-    docker-util:
-        name: Build utility Docker image
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-            packages: write
-            attestations: write
-            id-token: write
-        strategy:
-            matrix:
-                utility:
-                    - corporate-davmail-box
-        steps:
-            - uses: actions/checkout@v7
+  docker-util:
+    name: Build utility Docker image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    strategy:
+      matrix:
+        utility:
+          - corporate-davmail-box
+    steps:
+      - uses: actions/checkout@v7
 
-            - name: Log in to registry
-              uses: docker/login-action@v4
-              with:
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-            - name: Build and push ${{ matrix.utility }}
-              uses: docker/build-push-action@v7
-              with:
-                  context: utilities/${{ matrix.utility }}
-                  push: ${{ github.ref == 'refs/heads/main' }}
-                  tags: ghcr.io/lucasfehres/axiom-utility-${{ matrix.utility }}:latest
+      - name: Build and push ${{ matrix.utility }}
+        uses: docker/build-push-action@v7
+        with:
+          context: utilities/${{ matrix.utility }}
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ghcr.io/lucasfehres/axiom-utility-${{ matrix.utility }}:latest
 
-    nix-init-image:
-        name: Build NixOS initialization image
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v7
-            - uses: cachix/install-nix-action@v31
-              with:
-                  nix_path: nixpkgs=channel:nixos-25.11
-            - run: nix-build '<nixpkgs/nixos>' -A config.system.build.isoImage -I nixos-config=iso.nix
-              working-directory: nix-init-image
-            - run: ls result/iso
-              working-directory: nix-init-image
-            - uses: actions/upload-artifact@v7
-              with:
-                  name: nix-init-image
-                  path: nix-init-image/result/iso/*.iso
+  nix-init-image:
+    name: Build NixOS initialization image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - run: nix-build '<nixpkgs/nixos>' -A config.system.build.isoImage -I nixos-config=iso.nix
+        working-directory: nix-init-image
+      - run: ls result/iso
+        working-directory: nix-init-image
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nix-init-image
+          path: nix-init-image/result/iso/*.iso
 
-    nixos-eval:
-        name: Evaluate NixOS configurations
-        runs-on: ubuntu-latest
-        strategy:
-            matrix:
-                configuration:
-                    - nixos-init-test
-                    - axiom-vm-wireguard
-                    - axiom-vm-k8s-master
-                    - axiom-vm-k8s-agent-1
-                    - axiom-vm-utility
-            fail-fast: false
-        steps:
-            - uses: actions/checkout@v7
-            - uses: cachix/install-nix-action@v31
-              with:
-                  nix_path: nixpkgs=channel:nixos-25.11
-            - run: nix eval .#nixosConfigurations.${{ matrix.configuration }}.config.system.build.toplevel
-              working-directory: nix
+  nixos-determine-targets:
+    name: Determine NixOS targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - run: |
+          MATRIX=$(nix flake show --json | jq -c '.nixosConfigurations | keys as $targets | {configuration: $targets}')
+          echo matrix=$MATRIX >> $GITHUB_OUTPUT
 
-    # nixos-test-basic:
-    #     name: Run basic NixOS tests
-    #     runs-on: ubuntu-latest
-    #     strategy:
-    #         matrix:
-    #             configuration:
-    #                 - nixos-init-test
-    #                 - axiom-vm-wireguard
-    #                 - axiom-vm-k8s-master
-    #                 - axiom-vm-k8s-agent-1
-    #                 - axiom-vm-utility
-    #         fail-fast: false
-    #     steps:
-    #         - uses: actions/checkout@v5
-    #         - uses: cachix/install-nix-action@v31
-    #           with:
-    #               nix_path: nixpkgs=channel:nixos-25.11
-    #               enable_kvm: true
-    #               extra_nix_config: "system-features = nixos-test benchmark big-parallel kvm"
-    #         - run: nix-build tests/basic.nix --argstr configName "${{ matrix.configuration }}"
-    #           working-directory: nix
+  nixos-eval:
+    name: Evaluate NixOS configurations
+    runs-on: ubuntu-latest
+    needs: nixos-determine-targets
+    strategy:
+      matrix: ${{ fromJSON(needs.nixos-determine-targets.outputs.matrix) }}
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-25.11
+      - run: nix eval .#nixosConfigurations.${{ matrix.configuration }}.config.system.build.toplevel
+        working-directory: nix
 
-    # nixos-test-complex:
-    #     name: Run complex NixOS tests
-    #     runs-on: ubuntu-latest
-    #     strategy:
-    #         matrix:
-    #             test:
-    #                 - k8s-cilium
-    #                 - k8s-flux
-    #         fail-fast: false
-    #     steps:
-    #         - uses: actions/checkout@v5
-    #         - uses: cachix/install-nix-action@v31
-    #           with:
-    #               nix_path: nixpkgs=channel:nixos-25.11
-    #               enable_kvm: true
-    #               extra_nix_config: "system-features = nixos-test benchmark big-parallel kvm"
-    #         # sandbox is disabled so stuff like K3s can access the internet
-    #         - run: nix-build tests/${{ matrix.test }}.nix --option sandbox false
-    #           working-directory: nix
+  # nixos-test-basic:
+  #     name: Run basic NixOS tests
+  #     runs-on: ubuntu-latest
+  #     strategy:
+  #         matrix:
+  #             configuration:
+  #                 - nixos-init-test
+  #                 - axiom-vm-wireguard
+  #                 - axiom-vm-k8s-master
+  #                 - axiom-vm-k8s-agent-1
+  #                 - axiom-vm-utility
+  #         fail-fast: false
+  #     steps:
+  #         - uses: actions/checkout@v5
+  #         - uses: cachix/install-nix-action@v31
+  #           with:
+  #               nix_path: nixpkgs=channel:nixos-25.11
+  #               enable_kvm: true
+  #               extra_nix_config: "system-features = nixos-test benchmark big-parallel kvm"
+  #         - run: nix-build tests/basic.nix --argstr configName "${{ matrix.configuration }}"
+  #           working-directory: nix
+
+  # nixos-test-complex:
+  #     name: Run complex NixOS tests
+  #     runs-on: ubuntu-latest
+  #     strategy:
+  #         matrix:
+  #             test:
+  #                 - k8s-cilium
+  #                 - k8s-flux
+  #         fail-fast: false
+  #     steps:
+  #         - uses: actions/checkout@v5
+  #         - uses: cachix/install-nix-action@v31
+  #           with:
+  #               nix_path: nixpkgs=channel:nixos-25.11
+  #               enable_kvm: true
+  #               extra_nix_config: "system-features = nixos-test benchmark big-parallel kvm"
+  #         # sandbox is disabled so stuff like K3s can access the internet
+  #         - run: nix-build tests/${{ matrix.test }}.nix --option sandbox false
+  #           working-directory: nix
