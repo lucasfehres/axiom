@@ -72,8 +72,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
-      - run: nix eval .#nixosConfigurations.${{ matrix.configuration }}.config.system.build.toplevel
+      - run: |
+          wget https://github.com/matteo-pacini/atticus/releases/download/v2026.12.13/atticus-v2026.12.13-x86_64-linux.tar.gz
+          tar -xzf atticus-v2026.12.13-x86_64-linux.tar.gz
+          ./atticus-v2026.12.13-x86_64-linux/atticus login axiom https://nix.axiom.lucasfehres.nl ${{ secrets.ATTIC_TOKEN }}
+          ./atticus-v2026.12.13-x86_64-linux/atticus use axiom:axiom
+        name: Prepare Attic push
+      - run: nix build .#nixosConfigurations.${{ matrix.configuration }}.config.system.build.toplevel
         working-directory: nix
+        name: Build
+      - run: ./atticus-v2026.12.13-x86_64-linux/atticus push axiom:axiom ./nix/result
+        name: Push to Attic
 
   # nixos-test-basic:
   #     name: Run basic NixOS tests
