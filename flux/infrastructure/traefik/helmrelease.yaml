@@ -15,11 +15,13 @@ spec:
                 namespace: kube-system
             interval: 12h
     install:
-        crds: CreateReplace
+        # the chart's crds/ also bundles the Gateway API CRDs, which flux/infrastructure/gateway-api manages;
+        # Traefik's own CRDs are in crds.yaml, so bump that file together with the chart version
+        crds: Skip
         remediation:
             retries: 3
     upgrade:
-        crds: CreateReplace
+        crds: Skip
         remediation:
             retries: 3
     values:

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    # Experimental channel: Traefik runs with providers.kubernetesGateway.experimentalChannel (TLSRoute, TCPRoute).
+    # Cilium's Gateway API controller refuses to start unless the CRDs of the version it was built against are
+    # installed (Cilium 1.20 needs v1.5: TLSRoute and ReferenceGrant v1), so check its release notes before bumping
+    # either one. This bundle includes the safe-upgrades ValidatingAdmissionPolicy, which rejects downgrades.
+    - experimental-install.yaml

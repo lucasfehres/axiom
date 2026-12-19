@@ -4,6 +4,8 @@ metadata:
     name: infrastructure-gateway
     namespace: flux-system
 spec:
+    dependsOn:
+        - name: infrastructure-gateway-api
     interval: 10m
     sourceRef:
         kind: GitRepository
