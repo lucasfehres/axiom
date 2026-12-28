@@ -22,6 +22,7 @@ pkgs.mkShellNoCC {
     kustomize
     kyverno
     kyverno-chainsaw
+    openssl
     yq-go
   ];
 }

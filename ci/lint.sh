@@ -3,6 +3,7 @@
 #   1. `flux build` every Flux Kustomization in flux/clusters/*/ (this also runs kustomize)
 #   2. kubeconform on the rendered output and on the Flux Kustomizations themselves
 #   3. `kyverno test` for the Kyverno policies
+#   4. compare the cryptography in use with docs/crypto.yaml
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -70,6 +71,10 @@ mkdir -p "$work/kyverno"
 cp ci/kyverno-tests/* "$work/kyverno/"
 yq 'select(.kind == "ClusterPolicy")' flux/infrastructure/kyverno-policies/*.yaml >"$work/kyverno/policy.yaml"
 kyverno test "$work/kyverno" || failed=1
+echo "::endgroup::"
+
+echo "::group::crypto inventory"
+ci/crypto.sh --list || failed=1
 echo "::endgroup::"
 
 exit "$failed"

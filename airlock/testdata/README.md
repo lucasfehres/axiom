@@ -1,0 +1,1 @@
+Attestations from real YubiKeys, from the tests of [piv-go](https://github.com/go-piv/piv-go) (Apache-2.0): `yubikey-*` chains to the Yubico PIV root, `other-root-*` to a root that isn't meant for PIV.

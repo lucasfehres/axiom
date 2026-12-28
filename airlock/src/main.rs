@@ -1,0 +1,158 @@
+//! Enrols YubiKeys for Airlock, see docs/Airlock.md
+
+mod attestation;
+mod ca;
+mod device;
+
+use anyhow::{Result, ensure};
+use clap::{Parser, Subcommand};
+use device::Device;
+use std::{fs, io, path::PathBuf};
+
+const PEOPLE_SLOT: &str = "9a";
+const CA_SLOT: &str = "9c";
+
+#[derive(Parser)]
+#[command(about = "Enrols YubiKeys for Airlock (docs/Airlock.md)")]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Create the people CA on a YubiKey that you then keep offline (slot 9c)
+    CaInit {
+        /// Serial number of the CA YubiKey (`ykman list --serials`)
+        #[arg(long)]
+        ca_device: u32,
+        /// Where to write the CA certificate
+        #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
+        ca: PathBuf,
+        /// Use the key that is already in the slot, after an earlier attempt failed halfway
+        #[arg(long)]
+        existing_key: bool,
+    },
+    /// Create a key on someone's YubiKey (slot 9a) and sign a certificate for it
+    Enroll {
+        /// Name of the person, passed to apps as X-Airlock-User
+        name: String,
+        /// Serial number of the person's YubiKey (`ykman list --serials`)
+        #[arg(long)]
+        device: u32,
+        /// Serial number of the CA YubiKey
+        #[arg(long)]
+        ca_device: u32,
+        /// The CA certificate that ca-init wrote
+        #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
+        ca: PathBuf,
+        /// Folder for the public keys of everyone who is enrolled
+        #[arg(long, default_value = "flux/components/airlock/people-keys")]
+        keys: PathBuf,
+        /// Days until the certificate expires
+        #[arg(long, default_value_t = 365)]
+        days: i64,
+        /// Use the key that is already in the slot: to renew its certificate, or after a failed attempt
+        #[arg(long)]
+        existing_key: bool,
+    },
+    /// Check the attestation of a key that is already on a YubiKey, and print its pin
+    Verify {
+        #[arg(long)]
+        device: u32,
+        #[arg(long, default_value = PEOPLE_SLOT)]
+        slot: String,
+    },
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().command {
+        Cmd::CaInit {
+            ca_device,
+            ca,
+            existing_key,
+        } => {
+            let device = Device::wait_for(ca_device, "CA")?;
+            if !existing_key {
+                device.require_empty(CA_SLOT)?;
+                confirm(&format!(
+                    "Create the people CA in slot {CA_SLOT} of YubiKey {ca_device}?"
+                ))?;
+                device.generate(CA_SLOT, "always", "always")?;
+            }
+            let pem = ca::create(&device.signer(&device.attest(CA_SLOT)?)?)?;
+            device.import_certificate(CA_SLOT, &pem)?;
+            fs::write(&ca, pem)?;
+            println!(
+                "Wrote the CA certificate to {}. Commit it, and keep this YubiKey offline.",
+                ca.display()
+            );
+        }
+        Cmd::Enroll {
+            name,
+            device: serial,
+            ca_device,
+            ca,
+            keys,
+            days,
+            existing_key,
+        } => {
+            ca::check_name(&name)?;
+            ensure!(serial != ca_device, "the CA needs its own YubiKey");
+            let ca_pem = fs::read_to_string(&ca)?;
+
+            let device = Device::wait_for(serial, "person's")?;
+            if existing_key {
+                confirm(&format!(
+                    "Replace the certificate in slot {PEOPLE_SLOT} of YubiKey {serial}, and keep its key?"
+                ))?;
+            } else {
+                device.require_empty(PEOPLE_SLOT)?;
+                confirm(&format!(
+                    "Create a key for {name} in slot {PEOPLE_SLOT} of YubiKey {serial}?"
+                ))?;
+                // touching once covers 15 seconds, as browsers open several connections at a time
+                device.generate(PEOPLE_SLOT, "once", "cached")?;
+            }
+            let key = device.attest(PEOPLE_SLOT)?;
+            key.require_pin_and_touch()?;
+
+            let ca_key = Device::wait_for(ca_device, "CA")?;
+            let ca_key = ca_key.signer(&ca_key.attest(CA_SLOT)?)?;
+            let pem = ca::issue(&ca_pem, ca_key, &name, &key.spki, days)?;
+
+            Device::wait_for(serial, "person's")?.import_certificate(PEOPLE_SLOT, &pem)?;
+            let (file, public_key) = ca::public_key_file(&name, &key.spki);
+            fs::create_dir_all(&keys)?;
+            fs::write(keys.join(&file), public_key)?;
+            println!("Enrolled, and wrote the public key to {}.", keys.join(&file).display());
+            println!("To let this key in, commit that file and add this to flux/components/airlock/people.yaml:\n");
+            // no serial number, as the repository is public
+            println!(
+                "              - {} # {file}, {:?}, firmware {}",
+                ca::pin(&key.spki),
+                key.key_type,
+                key.firmware
+            );
+        }
+        Cmd::Verify { device, slot } => {
+            let key = Device::wait_for(device, "")?.attest(&slot)?;
+            println!("Generated on YubiKey {}, firmware {}", key.serial, key.firmware);
+            println!(
+                "{:?} key, PIN policy {:?}, touch policy {:?}",
+                key.key_type, key.pin, key.touch
+            );
+            println!("Pin: {}", ca::pin(&key.spki));
+            key.require_pin_and_touch()?;
+        }
+    }
+    Ok(())
+}
+
+fn confirm(question: &str) -> Result<()> {
+    eprint!("{question} [y/N] ");
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    ensure!(answer.trim().eq_ignore_ascii_case("y"), "cancelled");
+    Ok(())
+}
