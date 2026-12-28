@@ -1,0 +1,21 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+    name: tracing
+spec:
+    steps:
+        - try:
+              - apply:
+                    file: ../traefik/whoami.yaml
+              - apply:
+                    file: gateway.yaml
+              - assert:
+                    resource:
+                        apiVersion: apps/v1
+                        kind: Deployment
+                        metadata:
+                            name: whoami
+                        status:
+                            availableReplicas: 1
+              - script:
+                    content: ./test.sh

@@ -70,6 +70,21 @@ static_resources:
                           use_remote_address: true
                           normalize_path: true
                           merge_slashes: true
+                          tracing:
+                              spawn_upstream_span: true
+                              provider:
+                                  name: envoy.tracers.opentelemetry
+                                  typed_config:
+                                      "@type": type.googleapis.com/envoy.config.trace.v3.OpenTelemetryConfig
+                                      service_name: airlock
+                                      grpc_service:
+                                          envoy_grpc:
+                                              cluster_name: tempo
+                                          timeout: 5s
+                              custom_tags:
+                                  # replaces Envoy's own value, which has the query, and so the codes that people log in with
+                                  - tag: http.url
+                                    value: "https://%REQ(:AUTHORITY)%%PATH(NQ)%"
                           access_log:
                               - name: envoy.access_loggers.stdout
                                 typed_config:
@@ -83,6 +98,8 @@ static_resources:
                                             method: "%REQ(:METHOD)%"
                                             path: "%PATH(NQ)%"
                                             status: "%RESPONSE_CODE%"
+                                            # Grafana makes this a link to the trace
+                                            TraceId: "%TRACE_ID%"
                           common_http_protocol_options:
                               # These limit how long someone who lost access can keep a session open. The first doesn't end running requests or WebSockets, the second does.
                               max_connection_duration: 3600s
@@ -523,6 +540,24 @@ static_resources:
                                   socket_address:
                                       address: external-vrh.vrh.svc.cluster.local
                                       port_value: 8470
+        # traces
+        - name: tempo
+          type: STRICT_DNS
+          connect_timeout: 5s
+          typed_extension_protocol_options:
+              envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+                  "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+                  explicit_http_config:
+                      http2_protocol_options: {}
+          load_assignment:
+              cluster_name: tempo
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: tempo.observability.svc.cluster.local
+                                      port_value: 4317
         # the login site, for exchanging codes and for the keys that sign its tokens
         - name: auth
           type: STRICT_DNS

@@ -61,3 +61,35 @@ spec:
                           - loki
                           - grafana
                           - prometheus
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: traces
+spec:
+    endpointSelector:
+        matchLabels:
+            app.kubernetes.io/name: tempo
+    ingress:
+        # Grafana's data source, and metrics
+        - fromEndpoints:
+              - matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values:
+                          - grafana
+                          - prometheus
+          toPorts:
+              - ports:
+                    - port: "3200"
+                      protocol: TCP
+        - fromEndpoints:
+              - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: kube-system
+                    app.kubernetes.io/name: traefik
+              - matchLabels:
+                    app: airlock
+          toPorts:
+              - ports:
+                    - port: "4317"
+                      protocol: TCP

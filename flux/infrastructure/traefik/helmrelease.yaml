@@ -67,3 +67,36 @@ spec:
             otel:
                 port: 4318
                 hostPort: 4318
+                # these requests are telemetry themselves
+                observability:
+                    tracing: false
+                    accessLogs: false
+
+        tracing:
+            # flux/infrastructure/observability/tempo
+            otlp:
+                enabled: true
+                grpc:
+                    enabled: true
+                    endpoint: tempo.observability.svc.cluster.local:4317
+                    insecure: true
+                    # the chart's empty default counts as TLS settings, and Traefik doesn't start with those and `insecure`
+                    tls: null
+
+        logs:
+            access:
+                enabled: true
+                format: json
+                fields:
+                    general:
+                        # Just enough to find a request and open its trace. The rest includes IP addresses, and URLs with
+                        # secrets in their query, which Loki would keep for 70 days.
+                        defaultmode: drop
+                        names:
+                            StartUTC: keep
+                            RequestMethod: keep
+                            RequestHost: keep
+                            RouterName: keep
+                            DownstreamStatus: keep
+                            Duration: keep
+                            TraceId: keep

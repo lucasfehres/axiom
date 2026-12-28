@@ -181,6 +181,27 @@ spec:
                   access: proxy
                   uid: axiom-loki
                   isDefault: false
+                  jsonData:
+                      # a link from a request in Traefik's access log to its trace
+                      derivedFields:
+                          - name: Trace
+                            matcherRegex: '"TraceId":"([0-9a-f]{32})"'
+                            datasourceUid: axiom-tempo
+                            # Grafana replaces variables in this file, and $$ is how to write a $
+                            url: "$${__value.raw}"
+                - name: Tempo
+                  type: tempo
+                  url: http://tempo.observability.svc.cluster.local:3200
+                  access: proxy
+                  uid: axiom-tempo
+                  isDefault: false
+                  jsonData:
+                      tracesToLogsV2:
+                          datasourceUid: axiom-loki
+                          spanStartTimeShift: "-5m"
+                          spanEndTimeShift: "5m"
+                          customQuery: true
+                          query: '{job="kube-fluentbit"} |= "$${__trace.traceId}"'
 
             sidecar:
                 dashboards:
@@ -401,6 +422,103 @@ spec:
                     - name: axiom-telegrambot-alertmanager
                       mountPath: /secrets/axiom-telegrambot-alertmanager
                       readOnly: true
+
+        # Flux's own metrics don't say whether something is failing, so get that from its resources
+        kube-state-metrics:
+            rbac:
+                extraRules:
+                    - apiGroups:
+                          - source.toolkit.fluxcd.io
+                          - kustomize.toolkit.fluxcd.io
+                          - helm.toolkit.fluxcd.io
+                      resources:
+                          - gitrepositories
+                          - helmrepositories
+                          - helmcharts
+                          - ocirepositories
+                          - kustomizations
+                          - helmreleases
+                      verbs: ["list", "watch"]
+            customResourceState:
+                enabled: true
+                config:
+                    kind: CustomResourceStateMetrics
+                    spec:
+                        resources:
+                            - groupVersionKind:
+                                  group: source.toolkit.fluxcd.io
+                                  version: v1
+                                  kind: GitRepository
+                              metricNamePrefix: gotk
+                              metrics: &flux-metrics
+                                  - name: resource_info
+                                    help: The state of a Flux resource
+                                    each:
+                                        type: Info
+                                        info:
+                                            labelsFromPath:
+                                                name: [metadata, name]
+                                    labelsFromPath:
+                                        # `namespace` would make alerts follow the routes for the app's own alerts
+                                        exported_namespace: [metadata, namespace]
+                                        ready: [status, conditions, "[type=Ready]", status]
+                                        suspended: [spec, suspend]
+                            - groupVersionKind:
+                                  group: source.toolkit.fluxcd.io
+                                  version: v1
+                                  kind: HelmRepository
+                              metricNamePrefix: gotk
+                              metrics: *flux-metrics
+                            - groupVersionKind:
+                                  group: source.toolkit.fluxcd.io
+                                  version: v1
+                                  kind: HelmChart
+                              metricNamePrefix: gotk
+                              metrics: *flux-metrics
+                            - groupVersionKind:
+                                  group: source.toolkit.fluxcd.io
+                                  version: v1
+                                  kind: OCIRepository
+                              metricNamePrefix: gotk
+                              metrics: *flux-metrics
+                            - groupVersionKind:
+                                  group: kustomize.toolkit.fluxcd.io
+                                  version: v1
+                                  kind: Kustomization
+                              metricNamePrefix: gotk
+                              metrics: *flux-metrics
+                            - groupVersionKind:
+                                  group: helm.toolkit.fluxcd.io
+                                  version: v2
+                                  kind: HelmRelease
+                              metricNamePrefix: gotk
+                              metrics: *flux-metrics
+
+        additionalPrometheusRulesMap:
+            flux:
+                groups:
+                    - name: flux
+                      rules:
+                          - alert: FluxNotReady
+                            # While Flux retries, resources switch between False and Unknown, so this takes both together.
+                            # HelmRepositories of type oci have no status, and don't match.
+                            expr: |
+                                max by (customresource_kind, exported_namespace, name) (
+                                    gotk_resource_info{ready=~"False|Unknown", suspended!="true"}
+                                ) == 1
+                            for: 20m
+                            labels:
+                                severity: warning
+                            annotations:
+                                summary: "Flux can't apply {{ $labels.customresource_kind }} {{ $labels.exported_namespace }}/{{ $labels.name }}"
+                                description: "It has not been ready for 20 minutes. `flux get all -A --status-selector ready=false` shows why."
+                          - alert: FluxMetricsMissing
+                            expr: absent(gotk_resource_info{customresource_kind="Kustomization"})
+                            for: 20m
+                            labels:
+                                severity: warning
+                            annotations:
+                                summary: "No metrics about Flux, so FluxNotReady can't fire"
 
         # kube-proxy is disabled (Cilium replaces it)
         kubeProxy:

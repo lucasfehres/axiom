@@ -14,11 +14,13 @@ Run them locally the same way: `nix-shell --run 'just ci-lint'`. `ci-kind-up` ne
 
 ## The CI cluster (`flux/clusters/ci`)
 
-A small subset of the production cluster that runs on kind: cert-manager, Kyverno (plus policies) and Traefik. Everything that needs hardware or credentials (Rook-Ceph and its dependents, Liqo, kilo, Tailscale, external-dns, Velero, ZeroTier, the `*-endpoint` apps) is left out. It reuses the production workload directories, so it exercises the real manifests. CI-only resources live in `flux/infrastructure/ci/` (the `rook-ceph` namespace the Kyverno policy needs, and a self-signed ClusterIssuer replacing `letsencrypt`).
+A small subset of the production cluster that runs on kind: cert-manager, Kyverno (plus policies), Traefik and Tempo. Everything that needs hardware or credentials (Rook-Ceph and its dependents, Liqo, kilo, Tailscale, external-dns, Velero, ZeroTier, the `*-endpoint` apps) is left out. It reuses the production workload directories, so it exercises the real manifests. CI-only resources live in `flux/infrastructure/ci/` (the `rook-ceph` namespace the Kyverno policy needs, `observability` for Tempo, and a self-signed ClusterIssuer replacing `letsencrypt`).
 
 `ci/chainsaw/airlock/` deploys Airlock's test app from `flux/apps/utilities/airlock-whoami` (see `docs/Airlock.md`) with software keys instead of YubiKeys. Production uses Cilium for its gateway and network policy, which kind doesn't have, so the test replaces those with Traefik and a `NetworkPolicy`; `flux/infrastructure/airlock` itself is only linted. Traefik's passthrough depends on the TLSRoute CRD, so this also catches Gateway API upgrades that break it.
 
 `ci/chainsaw/airlock-passkey/` does the same for the passkey level: the login site from `flux/apps/authentication/rauthy` with the test app from `flux/apps/utilities/airlock-whoami-passkey`. It stops at the login page, as logging in needs a browser and a passkey. The login site's database runs on CloudNativePG as in production, but on kind's own storage and without backups.
+
+`ci/chainsaw/tracing/` sends a request through Traefik and looks for its trace in Tempo and its ID in the access log, neither of which may contain the URL's query. Airlock's traces and the Grafana links between traces and logs aren't tested.
 
 **Keep it updated.** When a component that is part of the CI cluster is renamed, moved or gets different `dependsOn`, change `flux/clusters/ci` and the Chainsaw tests with it. When you add a component that can run on kind, consider adding it.
 
