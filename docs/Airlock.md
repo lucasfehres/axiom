@@ -405,12 +405,12 @@ For phase 5, use Authelia rather than bringing Authentik back: its configuration
 
 1. **Passed locally.** No certificate, a certificate from the right CA without a pin, and a pinned key with a certificate from the wrong CA are all refused in the handshake, and the app gets no connection. So Envoy enforces the CA and the pin together. Also passed: a valid handshake without a request doesn't reach the app, an unexpected `Host` gets `421`, forged `X-Airlock-*` headers are replaced, and only the hardware CA is offered to the browser.
 2. **Passed locally.** After a pin is removed, new connections fail without a restart, and a newly added pin works. On the machine port, only the exact ServiceAccount gets through.
-3. **Passed on kind**, with a `NetworkPolicy`: another Pod reaches 8443 but not the app port, and does reach the app port when the policy is removed. _Unproven with the Cilium policy._
+3. **Passed on kind**, with a `NetworkPolicy`: another Pod reaches 8443 but not the app port, and does reach the app port when the policy is removed. **Passed on Axiom** with the Cilium policy: from Pods on both nodes, a copy of the app is reachable without the Airlock label and unreachable when created with it. Adding the label to a Pod that already runs took about 25 seconds to block it, so put the label in the Pod template.
 4. **Passed on kind:** without the sidecar, the app is unreachable.
 5. With Prometheus open in the same browser, DavMail still loads. _Unproven in Safari, Chrome and Firefox._
-6. Cilium passes TLS through on the new Gateway while `internal-gateway` keeps working. _Unproven on this cluster._
+6. Cilium passes TLS through on the new Gateway while `internal-gateway` keeps working. **Passed on Axiom.**
 7. A workload can't get a certificate for another ServiceAccount.
-8. A real YubiKey in Safari and Chrome, with PIN and touch. _Unproven: the tests used key files._ `airlock verify` works on a real YubiKey, but creating keys and signing with one haven't been tried.
+8. A real YubiKey, with PIN and touch. **Passed on Axiom** in Chrome on macOS, with the CA and the login key on one YubiKey. _Unproven in Safari._
 9. Before phase 5: Envoy's OAuth2 filter combined with checks on `amr`. _Unproven, and Envoy's documentation calls that filter under active development._ Fallback: `ext_authz` to Authelia.
 
 ## Repository changes
