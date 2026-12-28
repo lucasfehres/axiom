@@ -21,10 +21,11 @@ spec:
         gatewayAPI:
           enabled: true
           secretsNamespace:
-            # handled by cert-manager
             create: false
             name: "kube-system"
-            sync: false
+            # Since 1.19.6, Cilium only uses its own copies of the certificates (cilium-sync-secret-*), even in the same
+            # namespace. Without sync, nothing creates or renews those.
+            sync: true
 
         tls:
           secretsNamespace:
