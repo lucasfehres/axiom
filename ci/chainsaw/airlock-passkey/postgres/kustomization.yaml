@@ -1,0 +1,21 @@
+# The production database without what kind lacks: Ceph, S3 for the backups, Prometheus and Cilium
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    - ../../../../flux/apps/authentication/rauthy-postgres
+patches:
+    - target:
+          kind: Cluster
+      patch: |
+          - op: remove
+            path: /spec/storage/storageClass
+          - op: remove
+            path: /spec/plugins
+    # the namespace is also in ../../../../flux/apps/authentication/rauthy
+    - target:
+          kind: Namespace|ObjectStore|ScheduledBackup|PodMonitor|CiliumNetworkPolicy
+      patch: |
+          $patch: delete
+          kind: any
+          metadata:
+              name: any

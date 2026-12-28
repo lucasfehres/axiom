@@ -47,6 +47,7 @@ kubectl create secret generic rauthy-secrets -n rauthy --dry-run=client -o yaml 
 # the login site's certificate comes from the CI CA, which cert-manager puts next to the app's own certificate
 kustomize build . | sed 's|/etc/ssl/certs/ca-certificates.crt|/etc/airlock/tls/ca.crt|' | kubectl apply -f - >/dev/null
 kubectl wait -n "$ns" --for=condition=Ready certificate/airlock-tls --timeout=2m
+kubectl wait -n rauthy --for=condition=Ready cluster.postgresql.cnpg.io/rauthy-postgres --timeout=4m
 kubectl rollout status -n rauthy statefulset/rauthy --timeout=3m
 kubectl rollout status -n "$ns" deploy/whoami --timeout=2m
 kubectl get secret -n "$ns" airlock-tls -o json | jq -r '.data["ca.crt"] | @base64d' >"$tmp/ca.pem"
@@ -59,6 +60,9 @@ done
 [ "$(jq -r .issuer "$tmp/body")" = "$(yq -r '.. | select(has("issuer")) | .issuer' ../../../flux/apps/utilities/airlock-whoami-passkey/envoy.yaml)" ] ||
     fail "the sidecar expects another issuer than the login site's"
 echo "ok: the login site works"
+[ "$(kubectl exec -n rauthy rauthy-postgres-1 -c postgres -- psql -d app -Atc 'select count(*) from users')" -ge 1 ] ||
+    fail "the accounts aren't in Postgres"
+echo "ok: the accounts are in Postgres"
 
 expect "someone who isn't logged in" 302 "https://$app/"
 grep -qi "^location: https://$auth/auth/v1/oidc/authorize?.*code_challenge_method=S256" "$tmp/headers" ||

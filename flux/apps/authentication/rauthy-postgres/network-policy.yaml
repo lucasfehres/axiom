@@ -1,0 +1,35 @@
+# Only Rauthy, the CloudNativePG operator (health checks and backups) and Prometheus
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: rauthy-postgres
+    namespace: rauthy
+spec:
+    endpointSelector:
+        matchLabels:
+            cnpg.io/cluster: rauthy-postgres
+    ingress:
+        - fromEndpoints:
+              - matchLabels:
+                    app: rauthy
+          toPorts:
+              - ports:
+                    - port: "5432"
+                      protocol: TCP
+        - fromEndpoints:
+              - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: cnpg-system
+          toPorts:
+              - ports:
+                    - port: "8000"
+                      protocol: TCP
+                    - port: "5432"
+                      protocol: TCP
+        - fromEndpoints:
+              - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: observability
+                    app.kubernetes.io/name: prometheus
+          toPorts:
+              - ports:
+                    - port: "9187"
+                      protocol: TCP

@@ -18,7 +18,7 @@ A small subset of the production cluster that runs on kind: cert-manager, Kyvern
 
 `ci/chainsaw/airlock/` deploys Airlock's test app from `flux/apps/utilities/airlock-whoami` (see `docs/Airlock.md`) with software keys instead of YubiKeys. Production uses Cilium for its gateway and network policy, which kind doesn't have, so the test replaces those with Traefik and a `NetworkPolicy`; `flux/infrastructure/airlock` itself is only linted. Traefik's passthrough depends on the TLSRoute CRD, so this also catches Gateway API upgrades that break it.
 
-`ci/chainsaw/airlock-passkey/` does the same for the passkey level: the login site from `flux/apps/authentication/rauthy` with the test app from `flux/apps/utilities/airlock-whoami-passkey`. It stops at the login page, as logging in needs a browser and a passkey.
+`ci/chainsaw/airlock-passkey/` does the same for the passkey level: the login site from `flux/apps/authentication/rauthy` with the test app from `flux/apps/utilities/airlock-whoami-passkey`. It stops at the login page, as logging in needs a browser and a passkey. The login site's database runs on CloudNativePG as in production, but on kind's own storage and without backups.
 
 **Keep it updated.** When a component that is part of the CI cluster is renamed, moved or gets different `dependsOn`, change `flux/clusters/ci` and the Chainsaw tests with it. When you add a component that can run on kind, consider adding it.
 
@@ -27,7 +27,7 @@ A small subset of the production cluster that runs on kind: cert-manager, Kyvern
 `just ci-kind-up-ceph` and `just ci-test-ceph` deploy the real Rook-Ceph manifests on top of the CI cluster and test them. It runs in its own workflow, on PRs touching Rook, CloudNativePG, Kyverno or CI files, weekly, and on demand, as it needs several GB of RAM and about 15-25 minutes.
 
 - `ci/ceph-host-prepare.sh` attaches a sparse file (12G) as a loop device with `sudo losetup` and loads the `rbd` kernel module. The loop device replaces the production `/dev/sdb`. `kind-up.sh` passes its name to Flux in the `ci-ceph` ConfigMap, which is substituted into the `CephCluster` patch.
-- `flux/clusters/ci-ceph/` holds the operator, `CephCluster` and object store (the production directories plus patches: no Prometheus monitoring, the CI node and the loop device). `flux/clusters/ci-ceph-block/` holds block storage and CloudNativePG, and is only applied when the host has the `rbd` module (`ci/.ceph-block`); otherwise the block tests are skipped with a warning.
+- `flux/clusters/ci-ceph/` holds the operator, `CephCluster` and object store (the production directories plus patches: no Prometheus monitoring, the CI node and the loop device). `flux/clusters/ci-ceph-block/` holds block storage, and is only applied when the host has the `rbd` module (`ci/.ceph-block`); otherwise the block tests are skipped with a warning.
 - Tests: `ci/chainsaw-ceph/` (cluster health, the Kyverno patch on the real OSD Deployment, an S3 round trip with the COSI user) and `ci/chainsaw-ceph-block/` (a PVC on `rook-ceph-block`, a CloudNativePG cluster on it).
 - Not covered: COSI bucket provisioning (the COSI controller isn't deployed, like production), Velero, snapshots, and the barman plugin.
 - Needs sudo, so locally it changes your host (a loop device and a file under `/var/tmp`); `just ci-kind-down` undoes both.

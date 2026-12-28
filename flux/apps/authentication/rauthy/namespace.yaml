@@ -1,3 +1,4 @@
+# Also in ../rauthy-postgres. Don't remove it here: Flux could then delete the namespace, with Rauthy's secrets.
 apiVersion: v1
 kind: Namespace
 metadata:

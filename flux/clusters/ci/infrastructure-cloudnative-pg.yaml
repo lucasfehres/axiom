@@ -4,8 +4,6 @@ metadata:
     name: infrastructure-cloudnative-pg
     namespace: flux-system
 spec:
-    dependsOn:
-        - name: infrastructure-rook-ceph-block
     interval: 10m
     sourceRef:
         kind: GitRepository

@@ -18,7 +18,7 @@ Design for putting authentication and HTTPS in front of plain-HTTP workloads, wi
 | `flux/infrastructure/airlock/` | The passthrough gateway (`10.67.3.8`) and the network lock |
 | `flux/components/airlock/` | Kustomize component that adds the sidecar, plus the CA and the list of people |
 | `flux/apps/utilities/airlock-whoami/` | Test app, and the example to copy for the next app |
-| `flux/apps/authentication/rauthy/` | The login site for passkeys, `auth.lucasfehres.nl` |
+| `flux/apps/authentication/rauthy/`, `rauthy-postgres/` | The login site for passkeys, `auth.lucasfehres.nl`, and its database |
 | `flux/components/airlock-passkey/` | The sidecar for apps that people open with a passkey |
 | `flux/apps/utilities/airlock-whoami-passkey/` | Test app with a passkey, and the example to copy for such apps |
 | `airlock/` | Rust CLI that enrols YubiKeys |
@@ -234,8 +234,8 @@ The controller reads annotations from the **Deployment, StatefulSet or DaemonSet
 - **What `mfa` proves.** Rauthy derives it from having a passkey, not from having just used one. `session_renew_mfa` closes that gap by asking for the passkey at every login.
 - **One IP address.** The gateway passes TLS through, so Rauthy sees every visitor as the gateway. Its IP blocking is off, as it would lock out everyone.
 - **Passkeys are tied to `auth.lucasfehres.nl`.** Moving the login site to another name means that everyone has to register again. The name is public, but it points to a private address, so the site is only reachable from your own networks.
-- **Passwords** are stored as Argon2id hashes, and of passkeys Rauthy only has the public key. Both are in its database on the Ceph volume, which is the only thing that Rauthy can write to.
-- **No backup.** The database is in one Ceph volume. Losing it means starting over with the first account and registering passkeys again; the apps come back from Git.
+- **Passwords** are stored as Argon2id hashes, and of passkeys Rauthy only has the public key. Both are in Postgres (`flux/apps/authentication/rauthy-postgres`). Rauthy's own volume only holds a cache.
+- **Backups** go to S3 like those of the other databases: every night, plus the changes in between every 15 minutes, kept for 7 days. Restoring one also needs `ENC_KEYS` from the Secret `rauthy-secrets`, which isn't in it.
 - **Sessions** renew every hour, and end after 12 hours without use.
 
 The login site itself can't sit behind an IdP level, or nobody could log in.
@@ -439,7 +439,7 @@ DavMail first because it is a remote desktop with your mail in it, reachable fro
 
 | Option | Verdict |
 | --- | --- |
-| **Rauthy** | **Chosen.** Written in Rust, one small process with its own database, reads its clients from Git, and reports how you logged in. |
+| **Rauthy** | **Chosen.** Written in Rust, one small process, reads its clients from Git, and reports how you logged in. |
 | Kanidm | Also Rust, but always leaves `amr` empty (checked in 1.12.4), so Airlock can't tell a passkey from a password. |
 | Authelia | Reports the most detail (`hwk`, `pin`, `user`) and is configured from a file, but is written in Go. The fallback if `hardware-key` per app or TOTP is needed. |
 | Pocket ID | Passkeys only, which fits, but is written in Go. |

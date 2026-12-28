@@ -47,7 +47,7 @@ stringData:
     secret-key: <openssl rand -base64 32>
 ```
 
-Rauthy, the login site for Airlock. Keep a copy of `ENC_KEYS` outside the cluster: without it, a restored database is useless. The e-mail address and password are for the first account, and only used while the database is empty.
+Rauthy, the login site for Airlock. Its database also needs `axiom-cnpg-s3-creds` in the namespace `rauthy`, as above. Keep a copy of `ENC_KEYS` outside the cluster: without it, a restored database is useless. The e-mail address and password are for the first account, and only used while the database is empty.
 
 ```sh
 id=$(openssl rand -hex 4)

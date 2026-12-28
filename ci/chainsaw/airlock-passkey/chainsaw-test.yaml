@@ -8,13 +8,13 @@ spec:
     steps:
         - try:
               - script:
-                    timeout: 6m
+                    timeout: 10m
                     content: ./test.sh
           catch:
               - script:
                     content: |
                         kubectl get pods,certificates,gateways,tlsroutes -n airlock-whoami-passkey
-                        kubectl get pods,certificates,pvc -n rauthy
+                        kubectl get pods,certificates,pvc,clusters.postgresql.cnpg.io -n rauthy
                         kubectl logs -n airlock-whoami-passkey deploy/whoami --all-containers --tail=50
                         kubectl logs -n rauthy rauthy-0 --tail=50
           finally:

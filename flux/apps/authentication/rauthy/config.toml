@@ -13,8 +13,14 @@ reconcile = true
 [cluster]
 node_id = 1
 nodes = ["1 localhost:8100 localhost:8200"]
-# on the volume, as the rest of the disk is read-only
+# only for the cache, which keeps logins alive when Rauthy restarts
 data_dir = "/app/data/rauthy"
+
+[database]
+# Postgres (../rauthy-postgres) instead of the built-in database. The rest comes from the Secrets that CloudNativePG
+# makes, see statefulset.yaml.
+hiqlite = false
+pg_tls = "require"
 
 [server]
 # TLS ends in this process, so passwords and codes don't cross the cluster in plain text

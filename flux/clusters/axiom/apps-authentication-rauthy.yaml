@@ -6,6 +6,7 @@ metadata:
 spec:
     dependsOn:
         - name: infrastructure-rook-ceph-block
+        - name: apps-authentication-rauthy-postgres
         - name: infrastructure-airlock
         - name: infrastructure-cert-manager-issuer
     interval: 10m
