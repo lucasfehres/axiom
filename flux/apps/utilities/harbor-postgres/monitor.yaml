@@ -1,7 +1,8 @@
+# CloudNativePG deletes a PodMonitor that has the same name as its cluster
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-    name: harbor-postgres
+    name: harbor-postgres-metrics
     namespace: harbor
 spec:
     selector:
