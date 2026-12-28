@@ -6,7 +6,7 @@ metadata:
 spec:
     secretName: rauthy-tls
     dnsNames:
-        - auth.internal.axiom.lucasfehres.nl
+        - auth.lucasfehres.nl
     privateKey:
         algorithm: ECDSA
         size: 256

@@ -6,8 +6,6 @@
 token_revoke_on_logout = true
 
 [bootstrap]
-# the first account, only used to fill an empty database
-admin_email = "lucas@axiom.lucasfehres.nl"
 bootstrap_dir = "/app/bootstrap"
 # makes Git the source of truth for clients: clients.json is applied again on every start
 reconcile = true
@@ -15,11 +13,13 @@ reconcile = true
 [cluster]
 node_id = 1
 nodes = ["1 localhost:8100 localhost:8200"]
+# on the volume, as the rest of the disk is read-only
+data_dir = "/app/data/rauthy"
 
 [server]
 # TLS ends in this process, so passwords and codes don't cross the cluster in plain text
 scheme = "https"
-pub_url = "auth.internal.axiom.lucasfehres.nl"
+pub_url = "auth.lucasfehres.nl"
 http_workers = 1
 
 [tls]
@@ -27,10 +27,9 @@ cert_path = "/app/tls/tls.crt"
 key_path = "/app/tls/tls.key"
 
 [webauthn]
-# NEVER change this: every passkey is tied to it. It is the parent domain, so that the login site can still move to
-# another name below it, such as auth.axiom.lucasfehres.nl. Only rp_origin can use the passkeys.
-rp_id = "axiom.lucasfehres.nl"
-rp_origin = "https://auth.internal.axiom.lucasfehres.nl:443"
+# NEVER change this: every passkey is tied to it, so everyone would have to register again
+rp_id = "auth.lucasfehres.nl"
+rp_origin = "https://auth.lucasfehres.nl:443"
 rp_name = "Axiom"
 # a fingerprint, face or PIN, not just a touch
 force_uv = true

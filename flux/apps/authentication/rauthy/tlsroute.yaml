@@ -7,7 +7,7 @@ spec:
         - name: airlock-gateway
           namespace: kube-system
     hostnames:
-        - auth.internal.axiom.lucasfehres.nl
+        - auth.lucasfehres.nl
     rules:
         - backendRefs:
               - name: rauthy

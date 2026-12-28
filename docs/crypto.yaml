@@ -46,6 +46,8 @@ by_hand:
       algorithms: [ECDSA-256, SHA-256]
     - what: Tokens from Airlock's login site (flux/apps/authentication/rauthy/bootstrap/clients.json)
       algorithms: [Ed25519]
+    - what: Passwords at Airlock's login site (128 MiB, 4 rounds, 8 lanes; Rauthy's default)
+      algorithms: [Argon2id]
     - what: Airlock's login cookies, which Envoy encrypts and signs
       algorithms: [AES-256-GCM, HMAC-SHA256]
     - what: TLS of Airlock's login site, which is Rauthy's default and still allows TLS 1.2

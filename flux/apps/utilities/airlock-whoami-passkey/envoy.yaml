@@ -1,4 +1,4 @@
-# Lets people in after they logged in with a passkey at auth.internal.axiom.lucasfehres.nl.
+# Lets people in after they logged in with a passkey at auth.lucasfehres.nl.
 # To protect another app, copy this file and change the lines marked APP.
 node: # required for loading certificates from files
     id: airlock
@@ -127,9 +127,9 @@ static_resources:
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2
                                     config:
-                                        authorization_endpoint: https://auth.internal.axiom.lucasfehres.nl/auth/v1/oidc/authorize
+                                        authorization_endpoint: https://auth.lucasfehres.nl/auth/v1/oidc/authorize
                                         token_endpoint:
-                                            uri: https://auth.internal.axiom.lucasfehres.nl/auth/v1/oidc/token
+                                            uri: https://auth.lucasfehres.nl/auth/v1/oidc/token
                                             cluster: auth
                                             timeout: 10s
                                         redirect_uri: https://airlock-passkey.internal.axiom.lucasfehres.nl/.airlock/callback # APP: hostname
@@ -186,7 +186,7 @@ static_resources:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
                                     providers:
                                         auth:
-                                            issuer: https://auth.internal.axiom.lucasfehres.nl/auth/v1/ # the slash is part of it
+                                            issuer: https://auth.lucasfehres.nl/auth/v1/ # the slash is part of it
                                             audiences:
                                                 - airlock-whoami-passkey # APP: client
                                             from_headers:
@@ -194,7 +194,7 @@ static_resources:
                                                   value_prefix: "Bearer "
                                             remote_jwks:
                                                 http_uri:
-                                                    uri: https://auth.internal.axiom.lucasfehres.nl/auth/v1/oidc/certs
+                                                    uri: https://auth.lucasfehres.nl/auth/v1/oidc/certs
                                                     cluster: auth
                                                     timeout: 10s
                                                 cache_duration: 300s
@@ -334,7 +334,7 @@ static_resources:
               name: envoy.transport_sockets.tls
               typed_config:
                   "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
-                  sni: auth.internal.axiom.lucasfehres.nl
+                  sni: auth.lucasfehres.nl
                   common_tls_context:
                       tls_params:
                           tls_minimum_protocol_version: TLSv1_3
@@ -351,4 +351,4 @@ static_resources:
                           match_typed_subject_alt_names:
                               - san_type: DNS
                                 matcher:
-                                    exact: auth.internal.axiom.lucasfehres.nl
+                                    exact: auth.lucasfehres.nl

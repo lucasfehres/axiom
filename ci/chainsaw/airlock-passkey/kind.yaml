@@ -31,6 +31,15 @@ metadata:
 spec:
     gatewayClassName: traefik
     listeners:
+        - name: login
+          protocol: TLS
+          port: 443
+          hostname: auth.lucasfehres.nl
+          tls:
+              mode: Passthrough
+          allowedRoutes:
+              namespaces:
+                  from: All
         - name: passthrough
           protocol: TLS
           port: 443

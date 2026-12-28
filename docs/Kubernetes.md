@@ -47,7 +47,7 @@ stringData:
     secret-key: <openssl rand -base64 32>
 ```
 
-Rauthy, the login site for Airlock. Keep a copy of `ENC_KEYS` outside the cluster: without it, a restored database is useless. The password is only for the first login.
+Rauthy, the login site for Airlock. Keep a copy of `ENC_KEYS` outside the cluster: without it, a restored database is useless. The e-mail address and password are for the first account, and only used while the database is empty.
 
 ```sh
 id=$(openssl rand -hex 4)
@@ -56,6 +56,7 @@ kubectl create secret generic rauthy-secrets -n rauthy \
     --from-literal=ENC_KEY_ACTIVE="$id" \
     --from-literal=HQL_SECRET_RAFT="$(openssl rand -hex 32)" \
     --from-literal=HQL_SECRET_API="$(openssl rand -hex 32)" \
+    --from-literal=BOOTSTRAP_ADMIN_EMAIL=<your e-mail address> \
     --from-literal=BOOTSTRAP_ADMIN_PASSWORD_PLAIN="$(openssl rand -hex 16)"
 ```
 

@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 ns=airlock-whoami-passkey
 app=airlock-passkey.internal.axiom.lucasfehres.nl
-auth=auth.internal.axiom.lucasfehres.nl
+auth=auth.lucasfehres.nl
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -43,7 +43,7 @@ id=$(openssl rand -hex 4)
 kubectl create secret generic rauthy-secrets -n rauthy --dry-run=client -o yaml \
     --from-literal=ENC_KEYS="$id/$(openssl rand -base64 32)" --from-literal=ENC_KEY_ACTIVE="$id" \
     --from-literal=HQL_SECRET_RAFT="$(openssl rand -hex 32)" --from-literal=HQL_SECRET_API="$(openssl rand -hex 32)" \
-    --from-literal=BOOTSTRAP_ADMIN_PASSWORD_PLAIN="$(openssl rand -hex 16)" | kubectl apply -f - >/dev/null
+    --from-literal=BOOTSTRAP_ADMIN_EMAIL=ci@example.com --from-literal=BOOTSTRAP_ADMIN_PASSWORD_PLAIN="$(openssl rand -hex 16)" | kubectl apply -f - >/dev/null
 # the login site's certificate comes from the CI CA, which cert-manager puts next to the app's own certificate
 kustomize build . | sed 's|/etc/ssl/certs/ca-certificates.crt|/etc/airlock/tls/ca.crt|' | kubectl apply -f - >/dev/null
 kubectl wait -n "$ns" --for=condition=Ready certificate/airlock-tls --timeout=2m

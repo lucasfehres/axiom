@@ -18,7 +18,7 @@ Design for putting authentication and HTTPS in front of plain-HTTP workloads, wi
 | `flux/infrastructure/airlock/` | The passthrough gateway (`10.67.3.8`) and the network lock |
 | `flux/components/airlock/` | Kustomize component that adds the sidecar, plus the CA and the list of people |
 | `flux/apps/utilities/airlock-whoami/` | Test app, and the example to copy for the next app |
-| `flux/apps/authentication/rauthy/` | The login site for passkeys, `auth.internal.axiom.lucasfehres.nl` |
+| `flux/apps/authentication/rauthy/` | The login site for passkeys, `auth.lucasfehres.nl` |
 | `flux/components/airlock-passkey/` | The sidecar for apps that people open with a passkey |
 | `flux/apps/utilities/airlock-whoami-passkey/` | Test app with a passkey, and the example to copy for such apps |
 | `airlock/` | Rust CLI that enrols YubiKeys |
@@ -62,9 +62,9 @@ All apps currently share one list of people. Groups and levels come with the con
 
 ### Log in with a passkey
 
-People and their passkeys live in Rauthy, not in Git. The first account is `lucas@axiom.lucasfehres.nl`, with the password from the Secret `rauthy-secrets` (see [Kubernetes.md](Kubernetes.md)).
+People and their passkeys live in Rauthy, not in Git. The first account has the e-mail address and password from the Secret `rauthy-secrets` (see [Kubernetes.md](Kubernetes.md)).
 
-1. Log in at `https://auth.internal.axiom.lucasfehres.nl/auth/v1/account`, and register a passkey under **MFA**. Register a second one on another device: there is no e-mail reset.
+1. Log in at `https://auth.lucasfehres.nl/auth/v1/account`, and register a passkey under **MFA**. Register a second one on another device: there is no e-mail reset.
 2. Convert the account to passkey only in the same place. After that the password no longer works.
 
 Someone else needs an account from you, and the group `admin`, which is the only group that Airlock lets in for now. That group doesn't make them an administrator of Rauthy; the role `rauthy_admin` does.
@@ -220,7 +220,7 @@ The controller reads annotations from the **Deployment, StatefulSet or DaemonSet
 ### Login pages
 
 - **Certificate levels have no page.** The browser shows its own certificate picker and the OS asks for the PIN. A refused handshake gives a browser error page, which can't be styled, because it happens before HTTP.
-- **Passkeys** use one shared login site, `auth.internal.axiom.lucasfehres.nl`, served by Rauthy. Envoy redirects there and back with OIDC. Sidecars never see a password and serve no login pages of their own.
+- **Passkeys** use one shared login site, `auth.lucasfehres.nl`, served by Rauthy. Envoy redirects there and back with OIDC. Sidecars never see a password and serve no login pages of their own.
 - **Logged in, but not allowed** (wrong group or too weak a level) gets a plain 403 from Envoy.
 
 ### How the passkey level works
@@ -233,7 +233,8 @@ The controller reads annotations from the **Deployment, StatefulSet or DaemonSet
 - **Other sites.** Browsers treat all of `*.lucasfehres.nl` as one site, so another app there could send requests with your cookie. Envoy refuses any `Origin` but the app's own, which also covers WebSockets.
 - **What `mfa` proves.** Rauthy derives it from having a passkey, not from having just used one. `session_renew_mfa` closes that gap by asking for the passkey at every login.
 - **One IP address.** The gateway passes TLS through, so Rauthy sees every visitor as the gateway. Its IP blocking is off, as it would lock out everyone.
-- **Passkeys are tied to `axiom.lucasfehres.nl`**, not to the login site's own name. The site can move to another name below it, such as a public `auth.axiom.lucasfehres.nl`, without anyone registering again.
+- **Passkeys are tied to `auth.lucasfehres.nl`.** Moving the login site to another name means that everyone has to register again. The name is public, but it points to a private address, so the site is only reachable from your own networks.
+- **Passwords** are stored as Argon2id hashes, and of passkeys Rauthy only has the public key. Both are in its database on the Ceph volume, which is the only thing that Rauthy can write to.
 - **No backup.** The database is in one Ceph volume. Losing it means starting over with the first account and registering passkeys again; the apps come back from Git.
 - **Sessions** renew every hour, and end after 12 hours without use.
 
