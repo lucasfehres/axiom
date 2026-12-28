@@ -58,6 +58,11 @@ spec:
             websecure:
                 port: 443
                 hostPort: 443
+                transport:
+                    respondingTimeouts:
+                        # the time to receive a whole request. The default of 60s cuts off large uploads, such as to
+                        # the Nix cache.
+                        readTimeout: 1h
 
             otel:
                 port: 4318
