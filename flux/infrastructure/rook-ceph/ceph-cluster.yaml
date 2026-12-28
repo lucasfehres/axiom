@@ -62,7 +62,8 @@ spec:
             bdev_flock_retry: "20"
             bluefs_buffered_io: "false"
             mon_data_avail_warn: "10"
-        "osd.*":
-            # The default of 4 GiB starves the 12 GB master node: when the OSD's cache fills up, the
-            # node thrashes and everything on it fails its probes
+        # Not "osd.*", which Ceph stores but doesn't apply to any OSD
+        osd:
+            # Without a memory limit on the pod, the default is 80% of the node's memory (10 GB), so the
+            # OSD's cache starves the node until it thrashes and everything on it fails its probes
             osd_memory_target: "2147483648"
