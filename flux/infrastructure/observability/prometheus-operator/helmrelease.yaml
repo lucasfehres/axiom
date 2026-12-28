@@ -23,6 +23,13 @@ spec:
         remediation:
             retries: 3
     values:
+        defaultRules:
+            disabled:
+                # Two nodes can never absorb the loss of one, so these fire permanently, and notify
+                # again after every Prometheus restart
+                KubeCPUOvercommit: true
+                KubeMemoryOvercommit: true
+
         # TODO: configure gateway
         prometheus:
             service:
@@ -349,7 +356,7 @@ spec:
                     receiver: "Axiom Notifications"
                     group_by: ["alertname", "cluster", "service"]
                     group_wait: 10s
-                    group_interval: 10s
+                    group_interval: 5m
                     repeat_interval: 12h
                     routes:
                         # TODO: Should be routed to deadmanssnitch

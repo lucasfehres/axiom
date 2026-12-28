@@ -62,3 +62,7 @@ spec:
             bdev_flock_retry: "20"
             bluefs_buffered_io: "false"
             mon_data_avail_warn: "10"
+        "osd.*":
+            # The default of 4 GiB starves the 12 GB master node: when the OSD's cache fills up, the
+            # node thrashes and everything on it fails its probes
+            osd_memory_target: "2147483648"
