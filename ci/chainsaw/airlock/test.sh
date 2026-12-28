@@ -84,7 +84,7 @@ ip=$(kubectl get pod -n "$ns" "$pod" -o json | jq -r '.status.podIP')
 
 allow lucas
 wait_status 200 lucas
-grep -q 'X-Airlock-User: spiffe://people.axiom.lucasfehres.nl/lucas' "$tmp/body" || fail "the app doesn't see who it is"
+grep -q '^X-Airlock-User: lucas[[:space:]]*$' "$tmp/body" || fail "the app doesn't see who it is"
 echo "ok: an allowed key gets in"
 
 expect_refused "no certificate" ""

@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with DavMail's web desktop behind them, and passkeys, with a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -32,7 +32,7 @@ You need two: one that becomes the CA and then stays offline, and one per person
 nix-shell airlock/shell.nix
 ykman list --serials
 cargo run --manifest-path airlock/Cargo.toml -- ca-init --ca-device <CA serial>
-cargo run --manifest-path airlock/Cargo.toml -- enroll lucas --device <serial> --ca-device <CA serial>
+cargo run --manifest-path airlock/Cargo.toml -- enroll <username> --device <serial> --ca-device <CA serial>
 ```
 
 With only one YubiKey, use its serial for both, and add `--ca-slot 82` to both commands to put the CA in a slot that nothing else uses. This is weaker: whoever has that YubiKey and its PIN can also sign certificates for other keys. Those keys still don't get in without a pin in Git. Once there is a second YubiKey, move the CA to it.
@@ -60,14 +60,23 @@ The CA key can't leave its YubiKey, so moving means creating a new CA and signin
 
 All apps currently share one list of people. Groups and levels come with the controller.
 
+### Usernames
+
+Everyone has one username, such as `lucasf`, which apps get as `X-Airlock-User` at every access level. It has 2 to 62 lowercase letters, digits and dashes, and starts with a letter.
+
+- **At the login site**, people pick it on their account page, or you fill it in for them in Rauthy's admin pages. It is unique, and only an admin can change it once it is set. Someone without one can log in but gets a 403 from every app.
+- **In a certificate**, it is the name that you give to `enroll`. Nothing checks that it matches the login site, so give the same person the same name.
+
+To change someone's name, change it in Rauthy, and run `enroll <new name>` with `--existing-key`, which keeps their key and pin. Apps see a changed name as a new person. Never give a name that someone used before to someone else.
+
 ### Log in with a passkey
 
 People and their passkeys live in Rauthy, not in Git. The first account has the e-mail address and password from the Secret `rauthy-secrets` (see [Kubernetes.md](Kubernetes.md)).
 
-1. Log in at `https://auth.lucasfehres.nl/auth/v1/account`, and register a passkey under **MFA**. Register a second one on another device: there is no e-mail reset.
+1. Log in at `https://auth.lucasfehres.nl/auth/v1/account`, choose a username, and register a passkey under **MFA**. Register a second one on another device: there is no e-mail reset.
 2. Convert the account to passkey only in the same place. After that the password no longer works.
 
-Someone else needs an account from you, and the group `admin`, which is the only group that Airlock lets in for now. That group doesn't make them an administrator of Rauthy; the role `rauthy_admin` does.
+Someone else needs an account from you, a username, and the group `admin`, which is the only group that Airlock lets in for now. That group doesn't make them an administrator of Rauthy; the role `rauthy_admin` does.
 
 To protect an app with a passkey, follow the steps above with these differences:
 
@@ -203,7 +212,7 @@ metadata:
 - **Labels and annotations rather than env vars.** Policies can select on labels, and most Helm charts expose both. Env vars can do neither, and they'd mix app settings with security settings.
 - **No default access.** A missing or unknown group, level or host gives a config that rejects everyone.
 - **Floor per namespace.** `airlock.axiom.lucasfehres.nl/min-level` on a Namespace sets the weakest level allowed there. A `ValidatingAdmissionPolicy` rejects anything lower.
-- **Identity for the app.** Envoy removes any incoming `X-Airlock-*` headers and sets `X-Airlock-User` itself. Apps such as Grafana can use it for single sign-on.
+- **Identity for the app.** Envoy removes any incoming `X-Airlock-*` headers and sets `X-Airlock-User` to the [username](#usernames) itself. Apps such as Grafana can use it for single sign-on.
 
 ## Components
 
@@ -427,7 +436,7 @@ Each phase is useful on its own.
 | # | Build | Done when |
 | --- | --- | --- |
 | 0 | Local Envoy with a test CA, then a `whoami` Pod on the cluster | All tests below pass |
-| 1 | **Built:** gateway, network lock, enrolment CLI, sidecar component, `whoami`, DavMail's web desktop | DavMail opens with the YubiKey only, and `10.67.3.4:14500` no longer answers |
+| 1 | **Built:** gateway, network lock, enrolment CLI, sidecar component, `whoami`, DavMail's web desktop (now on phase 2) | DavMail opens with the YubiKey only, and `10.67.3.4:14500` no longer answers |
 | 2 | **Built:** Rauthy and the passkey level | DavMail opens with a passkey |
 | 3 | SPIFFE driver, cert-manager approver change, `:9443`, `egress` | Two workloads talk with ServiceAccount identity |
 | 4 | CRDs, controller, Kyverno injection, namespace floor | The hand-written config is gone |

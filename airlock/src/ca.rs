@@ -74,11 +74,13 @@ pub fn public_key_file(name: &str, spki: &[u8]) -> (String, String) {
 
 pub fn check_name(name: &str) -> Result<()> {
     ensure!(
-        !name.is_empty()
+        name.len() >= 2
+            && name.len() <= 62
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
             && name
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
-        "a name can only have lowercase letters, digits and dashes"
+        "a name has 2 to 62 lowercase letters, digits and dashes, and starts with a letter"
     );
     Ok(())
 }

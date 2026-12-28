@@ -5,6 +5,8 @@ metadata:
     namespace: flux-system
 spec:
     dependsOn:
+        # the sidecar needs its keys to check logins
+        - name: apps-authentication-rauthy
         # the network policy and gateway have to exist before the desktop does
         - name: infrastructure-airlock
         - name: infrastructure-cert-manager-issuer

@@ -47,6 +47,16 @@ admin_force_mfa = true
 # Airlock reads "mfa" in a token as "used a passkey". One-time codes would break that.
 enable = false
 
+# Apps get the username as X-Airlock-User. It is unique, and only an admin can change it once it is set (the default).
+[user_values.preferred_username]
+# the same as in Airlock's certificates. No capitals, as Rauthy would allow both lucasf and LucasF.
+regex_rust = "^[a-z][a-z0-9-]{1,61}$"
+pattern_html = "^[a-z][a-z0-9-]{1,61}$"
+pattern_hint = "Lowercase letters, digits and dashes"
+# Airlock refuses people without a username, so don't fall back to an e-mail address. Don't make it "required" either:
+# Rauthy then rejects other changes to an account, such as disabling it.
+email_fallback = false
+
 [lifetimes]
 # Without this, someone who logged in before they had a passkey would get tokens that say they used one
 session_renew_mfa = true

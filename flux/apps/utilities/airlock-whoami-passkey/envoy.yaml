@@ -77,7 +77,7 @@ static_resources:
                                         json_format:
                                             event: request
                                             time: "%START_TIME%"
-                                            user: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:email)%"
+                                            user: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
                                             host: "%REQ(:AUTHORITY)%"
                                             method: "%REQ(:METHOD)%"
                                             path: "%PATH(NQ)%"
@@ -167,20 +167,18 @@ static_resources:
                                             code_verifier_cookie_config: *cookie
                                         auth_scopes:
                                             - openid
-                                            - email
+                                            - profile
                                             - groups
-                                        # for the filters below, which check it and take it off again
-                                        forward_bearer_token: true
                                         use_refresh_token: true
                                         default_refresh_token_expires_in: 43200s
-                                        disable_id_token_set_cookie: true
                                         # a redirect to a login page is no use to scripts and WebSockets, so they get a 401
                                         deny_redirect_matcher:
                                             - name: sec-fetch-mode
                                               string_match:
                                                   exact: navigate
                                               invert_match: true
-                              # Checks the token itself, so that a mistake in the filter above is not enough to get in
+                              # Checks the ID token itself, so that a mistake in the filter above is not enough to get in. The filter above
+                              # decrypted its cookie.
                               - name: envoy.filters.http.jwt_authn
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
@@ -189,9 +187,8 @@ static_resources:
                                             issuer: https://auth.lucasfehres.nl/auth/v1/ # the slash is part of it
                                             audiences:
                                                 - airlock-whoami-passkey # APP: client
-                                            from_headers:
-                                                - name: authorization
-                                                  value_prefix: "Bearer "
+                                            from_cookies:
+                                                - __Host-airlock-id
                                             remote_jwks:
                                                 http_uri:
                                                     uri: https://auth.lucasfehres.nl/auth/v1/oidc/certs
@@ -204,7 +201,7 @@ static_resources:
                                               prefix: /
                                           requires:
                                               provider_name: auth
-                              # the access level (used a passkey) and who (the group)
+                              # the access level (used a passkey) and who (the group, and a username that the app can rely on)
                               - name: access
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
@@ -239,6 +236,16 @@ static_resources:
                                                                                 one_of:
                                                                                     string_match:
                                                                                         exact: admin
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: preferred_username
+                                                                        value:
+                                                                            string_match:
+                                                                                safe_regex:
+                                                                                    regex: "[a-z][a-z0-9-]+"
                               - name: user
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
@@ -247,7 +254,7 @@ static_resources:
                                             - append:
                                                   header:
                                                       key: x-airlock-user
-                                                      value: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:email)%"
+                                                      value: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
                                                   append_action: OVERWRITE_IF_EXISTS_OR_ADD
                               # Envoy passes its own login cookies on, with the tokens decrypted. The app must not get those.
                               - name: cookies

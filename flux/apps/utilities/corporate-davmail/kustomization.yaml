@@ -13,7 +13,7 @@ resources:
     - airlock-route.yaml
     - mail-ports.yaml
 components:
-    - ../../../components/airlock
+    - ../../../components/airlock-passkey
 configMapGenerator:
     - name: airlock-envoy
       files:

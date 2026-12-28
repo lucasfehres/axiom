@@ -102,11 +102,21 @@ static_resources:
                                                   key_matcher:
                                                       prefix: x-airlock-
                                                       ignore_case: true
-                                            - append:
-                                                  header:
-                                                      key: x-airlock-user
-                                                      value: "%DOWNSTREAM_PEER_URI_SAN%"
-                                                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                              # the name from the certificate, which is the same as the username at the login site
+                              - name: user
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                                    default_source_code:
+                                        inline_string: |
+                                            function envoy_on_request(handle)
+                                                local ids = handle:streamInfo():downstreamSslConnection():uriSanPeerCertificate()
+                                                local name = #ids == 1 and ids[1]:match("^spiffe://people%.axiom%.lucasfehres%.nl/([a-z][a-z0-9-]+)$")
+                                                if not name then
+                                                    handle:respond({[":status"] = "403"}, "no username in the certificate")
+                                                    return
+                                                end
+                                                handle:headers():replace("x-airlock-user", name)
+                                            end
                               - name: envoy.filters.http.router
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router

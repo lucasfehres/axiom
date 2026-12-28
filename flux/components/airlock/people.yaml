@@ -9,4 +9,4 @@ resources:
           # A certificate must be from the CA above AND have one of these keys. Never leave this list empty: that
           # would let in every certificate the CA ever signed.
           verify_certificate_spki:
-              - o8KpJHjinPF5VtSVHndPbOEvN+02XmkeahveZXXpqvI= # lucas-a3c2a924.pem, P256, firmware 5.7.1
+              - o8KpJHjinPF5VtSVHndPbOEvN+02XmkeahveZXXpqvI= # lucasf-a3c2a924.pem, P256, firmware 5.7.1

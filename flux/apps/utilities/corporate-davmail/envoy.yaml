@@ -1,8 +1,20 @@
-# To protect another app, copy this file and change the lines marked APP.
+# Lets people in after they logged in with a passkey at auth.lucasfehres.nl.
+# Copied from airlock-whoami-passkey, only the lines marked APP differ.
 node: # required for loading certificates from files
     id: airlock
     cluster: airlock
 static_resources:
+    secrets:
+        # Made when the Pod starts (flux/components/airlock-passkey), so a restart means logging in again
+        - name: session-key
+          generic_secret:
+              secret:
+                  filename: /run/airlock/session-key
+        # Envoy insists on a client secret. This isn't one: Rauthy knows the app as a public client, which uses PKCE.
+        - name: no-client-secret
+          generic_secret:
+              secret:
+                  inline_string: none
     listeners:
         - name: people
           address:
@@ -19,17 +31,13 @@ static_resources:
                             event: connection
                             time: "%START_TIME%"
                             from: "%DOWNSTREAM_REMOTE_ADDRESS%"
-                            user: "%DOWNSTREAM_PEER_URI_SAN%"
-                            certificate: "%DOWNSTREAM_PEER_FINGERPRINT_256%"
                             tls_failure: "%DOWNSTREAM_TRANSPORT_FAILURE_REASON%"
           filter_chains:
-              - transport_socket_connect_timeout: 60s # leaves time to type a PIN and touch the YubiKey
+              - transport_socket_connect_timeout: 10s
                 transport_socket:
                     name: envoy.transport_sockets.tls
                     typed_config:
                         "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
-                        # no valid certificate means no TLS session, so nothing below this runs
-                        require_client_certificate: true
                         disable_stateless_session_resumption: true
                         disable_stateful_session_resumption: true
                         common_tls_context:
@@ -53,15 +61,6 @@ static_resources:
                                       resource_api_version: V3
                                       path_config_source:
                                           path: /etc/airlock/envoy/tls.yaml
-                            validation_context_sds_secret_config:
-                                name: people
-                                sds_config:
-                                    resource_api_version: V3
-                                    path_config_source:
-                                        path: /etc/airlock/people/people.yaml
-                                        # ConfigMap updates replace a symlink in this directory, not the file
-                                        watched_directory:
-                                            path: /etc/airlock/people
                 filters:
                     - name: envoy.filters.network.http_connection_manager
                       typed_config:
@@ -78,35 +77,207 @@ static_resources:
                                         json_format:
                                             event: request
                                             time: "%START_TIME%"
-                                            user: "%DOWNSTREAM_PEER_URI_SAN%"
+                                            user: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
                                             host: "%REQ(:AUTHORITY)%"
                                             method: "%REQ(:METHOD)%"
                                             path: "%PATH(NQ)%"
                                             status: "%RESPONSE_CODE%"
                           common_http_protocol_options:
-                              # A removed pin only affects new connections, so these limit how long a locked out key
-                              # keeps working. The first doesn't end running requests or WebSockets, the second does.
+                              # These limit how long someone who lost access can keep a session open. The first doesn't end running requests or WebSockets, the second does.
                               max_connection_duration: 3600s
                               max_stream_duration: 3600s
                               headers_with_underscores_action: REJECT_REQUEST
                           upgrade_configs:
                               - upgrade_type: websocket
                           http_filters:
-                              - name: envoy.filters.http.header_mutation
+                              # apps can trust these headers, as clients can't set them
+                              - name: strip
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
                                     mutations:
                                         request_mutations:
-                                            # apps can trust these headers, as clients can't set them
                                             - remove_on_match:
                                                   key_matcher:
                                                       prefix: x-airlock-
                                                       ignore_case: true
+                              # Browsers send the login cookie along with requests that other *.lucasfehres.nl sites make. This refuses
+                              # those, including WebSockets.
+                              - name: origin
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+                                    rules:
+                                        action: DENY
+                                        policies:
+                                            other-site:
+                                                permissions:
+                                                    - and_rules:
+                                                          rules:
+                                                              - header:
+                                                                    name: origin
+                                                                    present_match: true
+                                                              - not_rule:
+                                                                    header:
+                                                                        name: origin
+                                                                        string_match:
+                                                                            exact: https://davmail.internal.axiom.lucasfehres.nl # APP: hostname
+                                                principals:
+                                                    - any: true
+                              # sends people to the login site, and keeps the tokens in encrypted cookies
+                              - name: login
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2
+                                    config:
+                                        authorization_endpoint: https://auth.lucasfehres.nl/auth/v1/oidc/authorize
+                                        token_endpoint:
+                                            uri: https://auth.lucasfehres.nl/auth/v1/oidc/token
+                                            cluster: auth
+                                            timeout: 10s
+                                        redirect_uri: https://davmail.internal.axiom.lucasfehres.nl/.airlock/callback # APP: hostname
+                                        allowed_redirect_domains:
+                                            - davmail.internal.axiom.lucasfehres.nl # APP: hostname
+                                        redirect_path_matcher:
+                                            path:
+                                                exact: /.airlock/callback
+                                        signout_path:
+                                            path:
+                                                exact: /.airlock/logout
+                                        credentials:
+                                            client_id: davmail # APP: client in flux/apps/authentication/rauthy/bootstrap/clients.json
+                                            token_secret:
+                                                name: no-client-secret
+                                            hmac_secret:
+                                                name: session-key
+                                            # __Host- makes browsers refuse these cookies from any other site, including subdomains
+                                            cookie_names:
+                                                bearer_token: __Host-airlock-token
+                                                oauth_hmac: __Host-airlock-hmac
+                                                oauth_expires: __Host-airlock-expires
+                                                id_token: __Host-airlock-id
+                                                refresh_token: __Host-airlock-refresh
+                                                oauth_nonce: __Host-airlock-nonce
+                                                code_verifier: __Host-airlock-verifier
+                                        cookie_configs:
+                                            bearer_token_cookie_config: &cookie
+                                                same_site: LAX
+                                            oauth_hmac_cookie_config: *cookie
+                                            oauth_expires_cookie_config: *cookie
+                                            id_token_cookie_config: *cookie
+                                            refresh_token_cookie_config: *cookie
+                                            oauth_nonce_cookie_config: *cookie
+                                            code_verifier_cookie_config: *cookie
+                                        auth_scopes:
+                                            - openid
+                                            - profile
+                                            - groups
+                                        use_refresh_token: true
+                                        default_refresh_token_expires_in: 43200s
+                                        # a redirect to a login page is no use to scripts and WebSockets, so they get a 401
+                                        deny_redirect_matcher:
+                                            - name: sec-fetch-mode
+                                              string_match:
+                                                  exact: navigate
+                                              invert_match: true
+                              # Checks the ID token itself, so that a mistake in the filter above is not enough to get in. The filter above
+                              # decrypted its cookie.
+                              - name: envoy.filters.http.jwt_authn
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                                    providers:
+                                        auth:
+                                            issuer: https://auth.lucasfehres.nl/auth/v1/ # the slash is part of it
+                                            audiences:
+                                                - davmail # APP: client
+                                            from_cookies:
+                                                - __Host-airlock-id
+                                            remote_jwks:
+                                                http_uri:
+                                                    uri: https://auth.lucasfehres.nl/auth/v1/oidc/certs
+                                                    cluster: auth
+                                                    timeout: 10s
+                                                cache_duration: 300s
+                                            payload_in_metadata: jwt
+                                    rules:
+                                        - match:
+                                              prefix: /
+                                          requires:
+                                              provider_name: auth
+                              # the access level (used a passkey) and who (the group, and a username that the app can rely on)
+                              - name: access
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+                                    rules:
+                                        action: ALLOW
+                                        policies:
+                                            passkey:
+                                                permissions:
+                                                    - any: true
+                                                principals:
+                                                    - and_ids:
+                                                          ids:
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: amr
+                                                                        value:
+                                                                            list_match:
+                                                                                one_of:
+                                                                                    string_match:
+                                                                                        exact: mfa
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: groups
+                                                                        value:
+                                                                            list_match:
+                                                                                one_of:
+                                                                                    string_match:
+                                                                                        exact: admin
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: preferred_username
+                                                                        value:
+                                                                            string_match:
+                                                                                safe_regex:
+                                                                                    regex: "[a-z][a-z0-9-]+"
+                              - name: user
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                                    mutations:
+                                        request_mutations:
                                             - append:
                                                   header:
                                                       key: x-airlock-user
-                                                      value: "%DOWNSTREAM_PEER_URI_SAN%"
+                                                      value: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
                                                   append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                              # Envoy passes its own login cookies on, with the tokens decrypted. The app must not get those.
+                              - name: cookies
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                                    default_source_code:
+                                        inline_string: |
+                                            function envoy_on_request(handle)
+                                                local headers = handle:headers()
+                                                local keep = {}
+                                                for i = 0, headers:getNumValues("cookie") - 1 do
+                                                    for cookie in headers:getAtIndex("cookie", i):gmatch("[^;]+") do
+                                                        cookie = cookie:match("^%s*(.-)%s*$")
+                                                        if cookie:lower():sub(1, 15) ~= "__host-airlock-" then
+                                                            keep[#keep + 1] = cookie
+                                                        end
+                                                    end
+                                                end
+                                                headers:remove("cookie")
+                                                if #keep > 0 then
+                                                    headers:add("cookie", table.concat(keep, "; "))
+                                                end
+                                            end
                               - name: envoy.filters.http.router
                                 typed_config:
                                     "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
@@ -132,6 +303,14 @@ static_resources:
                                               prefix: /
                                           direct_response:
                                               status: 421
+                                          # these would answer before the 421 does
+                                          typed_per_filter_config:
+                                              origin: &off
+                                                  "@type": type.googleapis.com/envoy.config.route.v3.FilterConfig
+                                                  disabled: true
+                                              login: *off
+                                              envoy.filters.http.jwt_authn: *off
+                                              access: *off
     clusters:
         - name: app
           type: STATIC
@@ -145,3 +324,38 @@ static_resources:
                                   socket_address:
                                       address: 127.0.0.1
                                       port_value: 14500 # APP: port
+        # the login site, for exchanging codes and for the keys that sign its tokens
+        - name: auth
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: auth
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: rauthy.rauthy.svc.cluster.local
+                                      port_value: 8443
+          transport_socket:
+              name: envoy.transport_sockets.tls
+              typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+                  sni: auth.lucasfehres.nl
+                  common_tls_context:
+                      tls_params:
+                          tls_minimum_protocol_version: TLSv1_3
+                          tls_maximum_protocol_version: TLSv1_3
+                          ecdh_curves:
+                              - X25519MLKEM768
+                              - X25519
+                          signature_algorithms:
+                              - ecdsa_secp256r1_sha256
+                              - rsa_pss_rsae_sha256
+                      validation_context:
+                          trusted_ca:
+                              filename: /etc/ssl/certs/ca-certificates.crt
+                          match_typed_subject_alt_names:
+                              - san_type: DNS
+                                matcher:
+                                    exact: auth.lucasfehres.nl
