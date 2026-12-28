@@ -32,5 +32,34 @@
         "challenges": ["S256"],
         "force_mfa": true,
         "restrict_group_prefix": "admin"
+    },
+    {
+        "id": "observability",
+        "name": "Metrics and alerts",
+        "redirect_uris": [
+            "https://prometheus.internal.axiom.lucasfehres.nl/.airlock/callback",
+            "https://alertmanager.internal.axiom.lucasfehres.nl/.airlock/callback",
+            "https://thanos-query.internal.axiom.lucasfehres.nl/.airlock/callback",
+            "https://thanos-compactor.internal.axiom.lucasfehres.nl/.airlock/callback",
+            "https://thanos-bucketweb.internal.axiom.lucasfehres.nl/.airlock/callback"
+        ],
+        "post_logout_redirect_uris": [
+            "https://prometheus.internal.axiom.lucasfehres.nl/",
+            "https://alertmanager.internal.axiom.lucasfehres.nl/",
+            "https://thanos-query.internal.axiom.lucasfehres.nl/",
+            "https://thanos-compactor.internal.axiom.lucasfehres.nl/",
+            "https://thanos-bucketweb.internal.axiom.lucasfehres.nl/"
+        ],
+        "enabled": true,
+        "flows_enabled": ["authorization_code", "refresh_token"],
+        "access_token_alg": "EdDSA",
+        "id_token_alg": "EdDSA",
+        "auth_code_lifetime": 60,
+        "access_token_lifetime": 3600,
+        "scopes": ["openid", "profile", "groups"],
+        "default_scopes": ["openid", "profile", "groups"],
+        "challenges": ["S256"],
+        "force_mfa": true,
+        "restrict_group_prefix": "admin"
     }
 ]

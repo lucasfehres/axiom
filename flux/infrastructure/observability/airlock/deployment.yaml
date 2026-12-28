@@ -1,0 +1,36 @@
+# A Pod of its own instead of a sidecar in each app, as operators and Helm charts build those Pods
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: airlock
+    labels:
+        airlock.axiom.lucasfehres.nl/inject: "true"
+spec:
+    replicas: 1
+    selector:
+        matchLabels:
+            app: airlock
+    template:
+        metadata:
+            labels:
+                app: airlock
+        spec:
+            automountServiceAccountToken: false
+            containers:
+                # Does nothing. The component adds Envoy as a sidecar, and a Pod needs at least one normal container.
+                - name: pause
+                  image: registry.k8s.io/pause:3.10.1
+                  resources:
+                      requests:
+                          cpu: 1m
+                          memory: 1Mi
+                      limits:
+                          memory: 8Mi
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL

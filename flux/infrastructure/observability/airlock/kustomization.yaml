@@ -1,0 +1,17 @@
+# Logins (docs/Airlock.md) for the web pages of Prometheus, Alertmanager and Thanos, which have none of their own
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+    - deployment.yaml
+    - service.yaml
+    - certificate.yaml
+    - tlsroute.yaml
+    - network-policy.yaml
+components:
+    - ../../../components/airlock-passkey
+configMapGenerator:
+    - name: airlock-envoy
+      files:
+          - envoy.yaml
+          - tls.yaml

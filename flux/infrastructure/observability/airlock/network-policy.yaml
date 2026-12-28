@@ -1,0 +1,36 @@
+# These apps let anyone in who can reach them, so only the login in front of them and what needs their data can
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: metrics
+spec:
+    endpointSelector:
+        matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+                  - prometheus
+                  - alertmanager
+                  - thanos
+    ingress:
+        - fromEndpoints:
+              - matchLabels:
+                    app: airlock
+              # each other, and Grafana's data sources
+              - matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values:
+                          - prometheus
+                          - alertmanager
+                          - thanos
+                          - grafana
+        # the graphs in Ceph's dashboard
+        - fromEndpoints:
+              - matchLabels:
+                    k8s:io.kubernetes.pod.namespace: rook-ceph
+                    app: rook-ceph-mgr
+          toPorts:
+              - ports:
+                    - port: "9090"
+                      protocol: TCP

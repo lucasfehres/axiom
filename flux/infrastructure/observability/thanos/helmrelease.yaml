@@ -39,6 +39,9 @@ spec:
         # === Query (the central query layer) ===
         query:
             enabled: true
+            networkPolicy:
+                # the chart's own would let everyone in; see ../airlock/network-policy.yaml
+                enabled: false
             replicaCount: 1
             extraFlags:
                 # raw data only lives 30d, older ranges need the 5m/1h blocks
@@ -54,11 +57,15 @@ spec:
 
         queryFrontend:
             enabled: true
+            networkPolicy:
+                enabled: false
             replicaCount: 1
 
         # === Store Gateway (reads historical blocks from S3) ===
         storegateway:
             enabled: true
+            networkPolicy:
+                enabled: false
             replicaCount: 1
 
             persistence:
@@ -67,6 +74,8 @@ spec:
         # === Compactor (downsamples + deduplicates in S3) ===
         compactor:
             enabled: true
+            networkPolicy:
+                enabled: false
             retentionResolutionRaw: 30d
             retentionResolution5m: 60d
             retentionResolution1h: 180d
@@ -97,3 +106,5 @@ spec:
             enabled: false
         bucketweb:
             enabled: true # optional: nice UI to inspect S3 contents
+            networkPolicy:
+                enabled: false

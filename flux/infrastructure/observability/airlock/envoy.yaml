@@ -1,0 +1,445 @@
+# Lets people in after they logged in with a passkey at auth.lucasfehres.nl.
+# Like flux/apps/utilities/airlock-whoami-passkey, but for several apps in other Pods, which share one login client. To
+# add one, add its hostname and cluster here, and its hostname wherever thanos-bucketweb.internal is in this repo.
+node: # required for loading certificates from files
+    id: airlock
+    cluster: airlock
+static_resources:
+    secrets:
+        # Made when the Pod starts (flux/components/airlock-passkey), so a restart means logging in again
+        - name: session-key
+          generic_secret:
+              secret:
+                  filename: /run/airlock/session-key
+        # Envoy insists on a client secret. This isn't one: Rauthy knows the app as a public client, which uses PKCE.
+        - name: no-client-secret
+          generic_secret:
+              secret:
+                  inline_string: none
+    listeners:
+        - name: people
+          address:
+              socket_address:
+                  address: 0.0.0.0
+                  port_value: 8443
+          # one line per connection, including the refused ones
+          access_log:
+              - name: envoy.access_loggers.stdout
+                typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                    log_format:
+                        json_format:
+                            event: connection
+                            time: "%START_TIME%"
+                            from: "%DOWNSTREAM_REMOTE_ADDRESS%"
+                            tls_failure: "%DOWNSTREAM_TRANSPORT_FAILURE_REASON%"
+          filter_chains:
+              - transport_socket_connect_timeout: 10s
+                transport_socket:
+                    name: envoy.transport_sockets.tls
+                    typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                        disable_stateless_session_resumption: true
+                        disable_stateful_session_resumption: true
+                        common_tls_context:
+                            alpn_protocols:
+                                - h2
+                                - http/1.1
+                            # never rely on Envoy's defaults here: every value has to be in docs/crypto.yaml, which CI checks
+                            tls_params:
+                                # 1.2 would allow SHA-1 signatures; 1.3's cipher suites are all fine, and fixed by Envoy
+                                tls_minimum_protocol_version: TLSv1_3
+                                tls_maximum_protocol_version: TLSv1_3
+                                ecdh_curves:
+                                    - X25519MLKEM768
+                                    - X25519
+                                signature_algorithms:
+                                    - ecdsa_secp256r1_sha256
+                                    - rsa_pss_rsae_sha256
+                            tls_certificate_sds_secret_configs:
+                                - name: server
+                                  sds_config:
+                                      resource_api_version: V3
+                                      path_config_source:
+                                          path: /etc/airlock/envoy/tls.yaml
+                filters:
+                    - name: envoy.filters.network.http_connection_manager
+                      typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                          stat_prefix: people
+                          use_remote_address: true
+                          normalize_path: true
+                          merge_slashes: true
+                          access_log:
+                              - name: envoy.access_loggers.stdout
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                                    log_format:
+                                        json_format:
+                                            event: request
+                                            time: "%START_TIME%"
+                                            user: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
+                                            host: "%REQ(:AUTHORITY)%"
+                                            method: "%REQ(:METHOD)%"
+                                            path: "%PATH(NQ)%"
+                                            status: "%RESPONSE_CODE%"
+                          common_http_protocol_options:
+                              # These limit how long someone who lost access can keep a session open. The first doesn't end running requests or WebSockets, the second does.
+                              max_connection_duration: 3600s
+                              max_stream_duration: 3600s
+                              headers_with_underscores_action: REJECT_REQUEST
+                          upgrade_configs:
+                              - upgrade_type: websocket
+                          http_filters:
+                              # apps can trust these headers, as clients can't set them
+                              - name: strip
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                                    mutations:
+                                        request_mutations:
+                                            - remove_on_match:
+                                                  key_matcher:
+                                                      prefix: x-airlock-
+                                                      ignore_case: true
+                              # Browsers send the login cookie along with requests that other *.lucasfehres.nl sites make. This refuses
+                              # those, including WebSockets.
+                              - name: origin
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                                    default_source_code:
+                                        inline_string: |
+                                            function envoy_on_request(handle)
+                                                local headers = handle:headers()
+                                                local origin = headers:get("origin")
+                                                if origin and origin ~= "https://" .. headers:get(":authority") then
+                                                    handle:respond({[":status"] = "403"}, "request from another site")
+                                                end
+                                            end
+                              # sends people to the login site, and keeps the tokens in encrypted cookies
+                              - name: login
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2
+                                    config:
+                                        authorization_endpoint: https://auth.lucasfehres.nl/auth/v1/oidc/authorize
+                                        token_endpoint:
+                                            uri: https://auth.lucasfehres.nl/auth/v1/oidc/token
+                                            cluster: auth
+                                            timeout: 10s
+                                        redirect_uri: https://%REQ(:authority)%/.airlock/callback
+                                        allowed_redirect_domains:
+                                            - prometheus.internal.axiom.lucasfehres.nl
+                                            - alertmanager.internal.axiom.lucasfehres.nl
+                                            - thanos-query.internal.axiom.lucasfehres.nl
+                                            - thanos-compactor.internal.axiom.lucasfehres.nl
+                                            - thanos-bucketweb.internal.axiom.lucasfehres.nl
+                                        redirect_path_matcher:
+                                            path:
+                                                exact: /.airlock/callback
+                                        signout_path:
+                                            path:
+                                                exact: /.airlock/logout
+                                        credentials:
+                                            client_id: observability # in flux/apps/authentication/rauthy/bootstrap/clients.json
+                                            token_secret:
+                                                name: no-client-secret
+                                            hmac_secret:
+                                                name: session-key
+                                            # __Host- makes browsers refuse these cookies from any other site, including subdomains
+                                            cookie_names:
+                                                bearer_token: __Host-airlock-token
+                                                oauth_hmac: __Host-airlock-hmac
+                                                oauth_expires: __Host-airlock-expires
+                                                id_token: __Host-airlock-id
+                                                refresh_token: __Host-airlock-refresh
+                                                oauth_nonce: __Host-airlock-nonce
+                                                code_verifier: __Host-airlock-verifier
+                                        cookie_configs:
+                                            bearer_token_cookie_config: &cookie
+                                                same_site: LAX
+                                            oauth_hmac_cookie_config: *cookie
+                                            oauth_expires_cookie_config: *cookie
+                                            id_token_cookie_config: *cookie
+                                            refresh_token_cookie_config: *cookie
+                                            oauth_nonce_cookie_config: *cookie
+                                            code_verifier_cookie_config: *cookie
+                                        auth_scopes:
+                                            - openid
+                                            - profile
+                                            - groups
+                                        use_refresh_token: true
+                                        default_refresh_token_expires_in: 43200s
+                                        # a redirect to a login page is no use to scripts and WebSockets, so they get a 401
+                                        deny_redirect_matcher:
+                                            - name: sec-fetch-mode
+                                              string_match:
+                                                  exact: navigate
+                                              invert_match: true
+                              # Checks the ID token itself, so that a mistake in the filter above is not enough to get in. The filter above
+                              # decrypted its cookie.
+                              - name: envoy.filters.http.jwt_authn
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                                    providers:
+                                        auth:
+                                            issuer: https://auth.lucasfehres.nl/auth/v1/ # the slash is part of it
+                                            audiences:
+                                                - observability
+                                            from_cookies:
+                                                - __Host-airlock-id
+                                            remote_jwks:
+                                                http_uri:
+                                                    uri: https://auth.lucasfehres.nl/auth/v1/oidc/certs
+                                                    cluster: auth
+                                                    timeout: 10s
+                                                cache_duration: 300s
+                                            payload_in_metadata: jwt
+                                    rules:
+                                        - match:
+                                              prefix: /
+                                          requires:
+                                              provider_name: auth
+                              # the access level (used a passkey) and who (the group, and a username that the app can rely on)
+                              - name: access
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+                                    rules:
+                                        action: ALLOW
+                                        policies:
+                                            passkey:
+                                                permissions:
+                                                    - any: true
+                                                principals:
+                                                    - and_ids:
+                                                          ids:
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: amr
+                                                                        value:
+                                                                            list_match:
+                                                                                one_of:
+                                                                                    string_match:
+                                                                                        exact: mfa
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: groups
+                                                                        value:
+                                                                            list_match:
+                                                                                one_of:
+                                                                                    string_match:
+                                                                                        exact: admin
+                                                              - sourced_metadata:
+                                                                    metadata_matcher:
+                                                                        filter: envoy.filters.http.jwt_authn
+                                                                        path:
+                                                                            - key: jwt
+                                                                            - key: preferred_username
+                                                                        value:
+                                                                            string_match:
+                                                                                safe_regex:
+                                                                                    regex: "[a-z][a-z0-9-]+"
+                              - name: user
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                                    mutations:
+                                        request_mutations:
+                                            - append:
+                                                  header:
+                                                      key: x-airlock-user
+                                                      value: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:jwt:preferred_username)%"
+                                                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                              # Envoy passes its own login cookies on, with the tokens decrypted. The app must not get those.
+                              - name: cookies
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                                    default_source_code:
+                                        inline_string: |
+                                            function envoy_on_request(handle)
+                                                local headers = handle:headers()
+                                                local keep = {}
+                                                for i = 0, headers:getNumValues("cookie") - 1 do
+                                                    for cookie in headers:getAtIndex("cookie", i):gmatch("[^;]+") do
+                                                        cookie = cookie:match("^%s*(.-)%s*$")
+                                                        if cookie:lower():sub(1, 15) ~= "__host-airlock-" then
+                                                            keep[#keep + 1] = cookie
+                                                        end
+                                                    end
+                                                end
+                                                headers:remove("cookie")
+                                                if #keep > 0 then
+                                                    headers:add("cookie", table.concat(keep, "; "))
+                                                end
+                                            end
+                              - name: envoy.filters.http.router
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                          route_config:
+                              virtual_hosts:
+                                  - name: prometheus
+                                    domains:
+                                        - prometheus.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: prometheus
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: alertmanager
+                                    domains:
+                                        - alertmanager.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: alertmanager
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: thanos-query
+                                    domains:
+                                        - thanos-query.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: thanos-query
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: thanos-compactor
+                                    domains:
+                                        - thanos-compactor.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: thanos-compactor
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: thanos-bucketweb
+                                    domains:
+                                        - thanos-bucketweb.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: thanos-bucketweb
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  # tells browsers that reuse a connection for another host to open a new one
+                                  - name: misdirected
+                                    domains:
+                                        - "*"
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          direct_response:
+                                              status: 421
+                                          # these would answer before the 421 does
+                                          typed_per_filter_config:
+                                              origin: &off
+                                                  "@type": type.googleapis.com/envoy.config.route.v3.FilterConfig
+                                                  disabled: true
+                                              login: *off
+                                              envoy.filters.http.jwt_authn: *off
+                                              access: *off
+    clusters:
+        - name: prometheus
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: prometheus
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: prometheus-kube-prometheus-prometheus.observability.svc.cluster.local
+                                      port_value: 9090
+        - name: alertmanager
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: alertmanager
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: prometheus-kube-prometheus-alertmanager.observability.svc.cluster.local
+                                      port_value: 9093
+        - name: thanos-query
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: thanos-query
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: thanos-query-frontend.observability.svc.cluster.local
+                                      port_value: 9090
+        - name: thanos-compactor
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: thanos-compactor
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: thanos-compactor.observability.svc.cluster.local
+                                      port_value: 9090
+        - name: thanos-bucketweb
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: thanos-bucketweb
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: thanos-bucketweb.observability.svc.cluster.local
+                                      port_value: 8080
+        # the login site, for exchanging codes and for the keys that sign its tokens
+        - name: auth
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: auth
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: rauthy.rauthy.svc.cluster.local
+                                      port_value: 8443
+          transport_socket:
+              name: envoy.transport_sockets.tls
+              typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+                  sni: auth.lucasfehres.nl
+                  common_tls_context:
+                      tls_params:
+                          tls_minimum_protocol_version: TLSv1_3
+                          tls_maximum_protocol_version: TLSv1_3
+                          ecdh_curves:
+                              - X25519MLKEM768
+                              - X25519
+                          signature_algorithms:
+                              - ecdsa_secp256r1_sha256
+                              - rsa_pss_rsae_sha256
+                      validation_context:
+                          trusted_ca:
+                              filename: /etc/ssl/certs/ca-certificates.crt
+                          match_typed_subject_alt_names:
+                              - san_type: DNS
+                                matcher:
+                                    exact: auth.lucasfehres.nl

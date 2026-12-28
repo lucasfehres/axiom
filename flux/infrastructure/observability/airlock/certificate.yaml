@@ -1,0 +1,19 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+    name: airlock-tls
+spec:
+    secretName: airlock-tls
+    dnsNames:
+        - prometheus.internal.axiom.lucasfehres.nl
+        - alertmanager.internal.axiom.lucasfehres.nl
+        - thanos-query.internal.axiom.lucasfehres.nl
+        - thanos-compactor.internal.axiom.lucasfehres.nl
+        - thanos-bucketweb.internal.axiom.lucasfehres.nl
+    privateKey:
+        algorithm: ECDSA
+        size: 256
+        rotationPolicy: Always
+    issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt

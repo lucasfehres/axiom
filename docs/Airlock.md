@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop, Prometheus, Alertmanager, Thanos and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -82,6 +82,8 @@ To protect an app with a passkey, follow the steps above with these differences:
 
 1. Copy from `airlock-whoami-passkey`, and use the component `airlock-passkey`.
 2. Add a client for the app to `flux/apps/authentication/rauthy/bootstrap/clients.json`. Rauthy restarts and applies it. A client that you remove from the file has to be deleted in Rauthy as well.
+
+Apps that an operator or a Helm chart runs can't easily get a sidecar. Prometheus, Alertmanager and Thanos have one Airlock Pod in front of them instead, in `flux/infrastructure/observability/airlock`. The last hop, from that Pod to the app, is plain HTTP inside the cluster. A network policy lets only that Pod and the workloads that need their data reach the apps, so **something new that queries Prometheus, Alertmanager or Thanos has to be added there**.
 
 To lock someone out, disable their account in Rauthy. Logging out at the login site ends the sessions of all apps too. Apps notice when their token is renewed, which is at most an hour later. Restarting an app's Pod ends all its sessions at once.
 
@@ -338,7 +340,7 @@ spec:
 
 This is what makes "no other way in" true. It needs no controller and no webhook. Its limits:
 
-- **Policies add up.** Another policy selecting the same Pod can reopen the app port, and the Thanos charts already ship some. `ci-lint` must reject a policy that opens an `app-port`.
+- **Policies add up.** Another policy selecting the same Pod can reopen the app port, and Helm charts often ship some that let everyone in. Thanos' are turned off for that reason. `ci-lint` must reject a policy that opens an `app-port`.
 - **Traffic from the Pod's own node is allowed**, as Cilium does by default for kubelet probes. `hostNetwork` Pods and root on that node can therefore reach the app port.
 - **Removing the label removes the lock.** Give namespaces that hold only protected workloads a namespace-wide default-deny as well.
 - `kubectl port-forward` still works for cluster admins. That is the break-glass route.
