@@ -1,0 +1,14 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+    name: rauthy
+spec:
+    parentRefs:
+        - name: airlock-gateway
+          namespace: kube-system
+    hostnames:
+        - auth.internal.axiom.lucasfehres.nl
+    rules:
+        - backendRefs:
+              - name: rauthy
+                port: 8443

@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+    name: rauthy
+spec:
+    # one instance keeps its database in a single volume; more need a Raft cluster of three
+    replicas: 1
+    serviceName: rauthy
+    selector:
+        matchLabels:
+            app: rauthy
+    template:
+        metadata:
+            labels:
+                app: rauthy
+        spec:
+            automountServiceAccountToken: false
+            enableServiceLinks: false # RAUTHY_* would be mistaken for settings
+            securityContext:
+                fsGroup: 10001
+            containers:
+                - name: rauthy
+                  image: ghcr.io/sebadob/rauthy:0.38.5
+                  # made by hand, see docs/Kubernetes.md
+                  envFrom:
+                      - secretRef:
+                            name: rauthy-secrets
+                  ports:
+                      - containerPort: 8443
+                        name: https
+                  startupProbe:
+                      tcpSocket:
+                          port: 8443
+                      periodSeconds: 2
+                      failureThreshold: 60
+                  readinessProbe:
+                      httpGet:
+                          scheme: HTTPS
+                          port: 8443
+                          path: /auth/v1/health
+                      periodSeconds: 10
+                  livenessProbe:
+                      httpGet:
+                          scheme: HTTPS
+                          port: 8443
+                          path: /auth/v1/health
+                      periodSeconds: 30
+                      failureThreshold: 5
+                  resources:
+                      requests:
+                          cpu: 20m
+                          memory: 128Mi
+                      limits:
+                          memory: 512Mi
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 10001
+                      runAsGroup: 10001
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL
+                      seccompProfile:
+                          type: RuntimeDefault
+                  volumeMounts:
+                      - name: data
+                        mountPath: /app/data
+                      - name: config
+                        mountPath: /app/config.toml
+                        subPath: config.toml
+                        readOnly: true
+                      - name: bootstrap
+                        mountPath: /app/bootstrap
+                        readOnly: true
+                      - name: tls
+                        mountPath: /app/tls
+                        readOnly: true
+            volumes:
+                - name: config
+                  configMap:
+                      name: rauthy-config
+                - name: bootstrap
+                  configMap:
+                      name: rauthy-bootstrap
+                - name: tls
+                  secret:
+                      secretName: rauthy-tls
+    volumeClaimTemplates:
+        - metadata:
+              name: data
+          spec:
+              accessModes:
+                  - ReadWriteOnce
+              storageClassName: rook-ceph-block
+              resources:
+                  requests:
+                      storage: 2Gi

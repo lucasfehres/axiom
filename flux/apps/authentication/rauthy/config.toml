@@ -1,0 +1,56 @@
+# Only what differs from the defaults, which are at https://sebadob.github.io/rauthy/config/config.html
+# Secrets come from the Secret rauthy-secrets, as environment variables (see statefulset.yaml).
+
+[access]
+# without this, apps stay logged in after you log out here
+token_revoke_on_logout = true
+
+[bootstrap]
+# the first account, only used to fill an empty database
+admin_email = "lucas@axiom.lucasfehres.nl"
+bootstrap_dir = "/app/bootstrap"
+# makes Git the source of truth for clients: clients.json is applied again on every start
+reconcile = true
+
+[cluster]
+node_id = 1
+nodes = ["1 localhost:8100 localhost:8200"]
+
+[server]
+# TLS ends in this process, so passwords and codes don't cross the cluster in plain text
+scheme = "https"
+pub_url = "auth.internal.axiom.lucasfehres.nl"
+http_workers = 1
+
+[tls]
+cert_path = "/app/tls/tls.crt"
+key_path = "/app/tls/tls.key"
+
+[webauthn]
+# NEVER change this: every passkey is tied to it. It is the parent domain, so that the login site can still move to
+# another name below it, such as auth.axiom.lucasfehres.nl. Only rp_origin can use the passkeys.
+rp_id = "axiom.lucasfehres.nl"
+rp_origin = "https://auth.internal.axiom.lucasfehres.nl:443"
+rp_name = "Axiom"
+# a fingerprint, face or PIN, not just a touch
+force_uv = true
+
+[mfa]
+admin_force_mfa = true
+
+[otp]
+# Airlock reads "mfa" in a token as "used a passkey". One-time codes would break that.
+enable = false
+
+[lifetimes]
+# Without this, someone who logged in before they had a passkey would get tokens that say they used one
+session_renew_mfa = true
+# how long you can stay away from an app before it asks for your passkey again
+refresh_token_lifetime = "12h"
+
+# The gateway passes TLS through, so every visitor has its IP address. Blocking one would block everyone.
+[cred_stuff_detection]
+enable = false
+
+[suspicious_requests]
+blacklist = "0m"

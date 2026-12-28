@@ -1,0 +1,21 @@
+# Only 8443, and only for the gateway and Airlock sidecars. The database (Hiqlite) also listens, on 8100 and 8200.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: rauthy
+spec:
+    endpointSelector: {}
+    ingress:
+        - fromEntities:
+              - ingress
+          toPorts: &https
+              - ports:
+                    - port: "8443"
+                      protocol: TCP
+        - fromEndpoints:
+              - matchLabels:
+                    airlock.axiom.lucasfehres.nl/login: "true"
+                matchExpressions:
+                    - key: k8s:io.kubernetes.pod.namespace
+                      operator: Exists
+          toPorts: *https

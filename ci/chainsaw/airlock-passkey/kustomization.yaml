@@ -1,0 +1,38 @@
+# The production login site and passkey test app, with what kind lacks replaced: Let's Encrypt, Ceph, and Cilium (its
+# gateway and network policies)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    - ../../../flux/apps/authentication/rauthy
+    - ../../../flux/apps/utilities/airlock-whoami-passkey
+    - kind.yaml
+patches:
+    - target:
+          kind: Certificate
+          name: airlock-tls|rauthy-tls
+      patch: |
+          - op: replace
+            path: /spec/issuerRef/name
+            value: ci-airlock
+    - target:
+          kind: TLSRoute
+      patch: |
+          - op: replace
+            path: /spec/parentRefs/0
+            value:
+                name: airlock-ci-passkey
+                namespace: airlock-whoami-passkey
+    - target:
+          kind: StatefulSet
+          name: rauthy
+      patch: |
+          - op: remove
+            path: /spec/volumeClaimTemplates/0/spec/storageClassName
+    - target:
+          kind: CiliumNetworkPolicy
+      patch: |
+          $patch: delete
+          apiVersion: cilium.io/v2
+          kind: CiliumNetworkPolicy
+          metadata:
+              name: rauthy

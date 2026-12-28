@@ -1,0 +1,18 @@
+# Harmless test app for Airlock with a passkey (docs/Airlock.md), and the example to copy for the next such app
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: airlock-whoami-passkey
+resources:
+    - namespace.yaml
+    - default-deny.yaml
+    - deployment.yaml
+    - service.yaml
+    - certificate.yaml
+    - tlsroute.yaml
+components:
+    - ../../../components/airlock-passkey
+configMapGenerator:
+    - name: airlock-envoy
+      files:
+          - envoy.yaml
+          - tls.yaml

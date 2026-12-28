@@ -1,0 +1,20 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+    name: apps-utilities-airlock-whoami-passkey
+    namespace: flux-system
+spec:
+    dependsOn:
+        # the sidecar needs its keys to check logins
+        - name: apps-authentication-rauthy
+        # the network policy and gateway have to exist before the app does
+        - name: infrastructure-airlock
+        - name: infrastructure-cert-manager-issuer
+    interval: 10m
+    sourceRef:
+        kind: GitRepository
+        name: flux-system
+    path: ./flux/apps/utilities/airlock-whoami-passkey
+    prune: true
+    wait: true
+    timeout: 10m

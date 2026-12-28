@@ -1,0 +1,12 @@
+# Airlock for people who log in with a passkey, instead of with a client certificate. See docs/Airlock.md.
+#
+# The app using this component provides the same as for ../airlock, with an envoy.yaml like the one in
+# flux/apps/utilities/airlock-whoami-passkey, and a client in flux/apps/authentication/rauthy/bootstrap/clients.json
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+    - ../airlock
+patches:
+    - path: session-key.yaml
+      target:
+          labelSelector: airlock.axiom.lucasfehres.nl/inject=true

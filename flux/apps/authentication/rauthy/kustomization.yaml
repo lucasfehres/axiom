@@ -1,0 +1,19 @@
+# The login site for Airlock's passkey level (docs/Airlock.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rauthy
+resources:
+    - namespace.yaml
+    - statefulset.yaml
+    - service.yaml
+    - certificate.yaml
+    - tlsroute.yaml
+    - network-policy.yaml
+# the names get a hash, so a change restarts Rauthy, which only reads these when it starts
+configMapGenerator:
+    - name: rauthy-config
+      files:
+          - config.toml
+    - name: rauthy-bootstrap
+      files:
+          - bootstrap/clients.json

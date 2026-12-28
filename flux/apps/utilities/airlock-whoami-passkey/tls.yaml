@@ -1,0 +1,11 @@
+resources:
+    - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+      name: server
+      tls_certificate:
+          certificate_chain:
+              filename: /etc/airlock/tls/tls.crt
+          private_key:
+              filename: /etc/airlock/tls/tls.key
+          # reload when cert-manager renews it
+          watched_directory:
+              path: /etc/airlock/tls

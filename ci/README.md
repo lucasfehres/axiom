@@ -18,6 +18,8 @@ A small subset of the production cluster that runs on kind: cert-manager, Kyvern
 
 `ci/chainsaw/airlock/` deploys Airlock's test app from `flux/apps/utilities/airlock-whoami` (see `docs/Airlock.md`) with software keys instead of YubiKeys. Production uses Cilium for its gateway and network policy, which kind doesn't have, so the test replaces those with Traefik and a `NetworkPolicy`; `flux/infrastructure/airlock` itself is only linted. Traefik's passthrough depends on the TLSRoute CRD, so this also catches Gateway API upgrades that break it.
 
+`ci/chainsaw/airlock-passkey/` does the same for the passkey level: the login site from `flux/apps/authentication/rauthy` with the test app from `flux/apps/utilities/airlock-whoami-passkey`. It stops at the login page, as logging in needs a browser and a passkey.
+
 **Keep it updated.** When a component that is part of the CI cluster is renamed, moved or gets different `dependsOn`, change `flux/clusters/ci` and the Chainsaw tests with it. When you add a component that can run on kind, consider adding it.
 
 ## Ceph (`ci-ceph.yaml`, heavier, separate workflow)

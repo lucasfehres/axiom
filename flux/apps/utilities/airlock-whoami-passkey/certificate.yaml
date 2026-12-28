@@ -1,0 +1,16 @@
+# one certificate per host: a shared wildcard would put its private key in every namespace
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+    name: airlock-tls
+spec:
+    secretName: airlock-tls
+    dnsNames:
+        - airlock-passkey.internal.axiom.lucasfehres.nl
+    privateKey:
+        algorithm: ECDSA
+        size: 256
+        rotationPolicy: Always
+    issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt

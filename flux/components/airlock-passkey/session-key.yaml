@@ -1,0 +1,51 @@
+# the kind and name are ignored, the target in kustomization.yaml selects the workloads
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: airlock
+spec:
+    template:
+        metadata:
+            labels:
+                # the login site only accepts connections from these Pods (flux/apps/authentication/rauthy)
+                airlock.axiom.lucasfehres.nl/login: "true"
+        spec:
+            initContainers:
+                # Has to come before the sidecar. The key protects the login cookies of this one app, and never leaves
+                # the Pod's memory.
+                - name: airlock-session-key
+                  image: busybox:1.37.0
+                  command:
+                      - sh
+                      - -c
+                      - head -c 32 /dev/urandom | base64 > /run/airlock/session-key
+                  resources:
+                      requests:
+                          cpu: 10m
+                          memory: 8Mi
+                      limits:
+                          memory: 32Mi
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      runAsGroup: 65532
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL
+                      seccompProfile:
+                          type: RuntimeDefault
+                  volumeMounts:
+                      - name: airlock-session
+                        mountPath: /run/airlock
+                - name: airlock
+                  volumeMounts:
+                      - name: airlock-session
+                        mountPath: /run/airlock
+                        readOnly: true
+            volumes:
+                - name: airlock-session
+                  emptyDir:
+                      medium: Memory
+                      sizeLimit: 1Mi

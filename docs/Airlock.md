@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phase 1 is built**, with a `whoami` test app and DavMail's web desktop behind it. Everything from phase 2 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with DavMail's web desktop behind them, and passkeys, with a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -18,8 +18,11 @@ Design for putting authentication and HTTPS in front of plain-HTTP workloads, wi
 | `flux/infrastructure/airlock/` | The passthrough gateway (`10.67.3.8`) and the network lock |
 | `flux/components/airlock/` | Kustomize component that adds the sidecar, plus the CA and the list of people |
 | `flux/apps/utilities/airlock-whoami/` | Test app, and the example to copy for the next app |
+| `flux/apps/authentication/rauthy/` | The login site for passkeys, `auth.internal.axiom.lucasfehres.nl` |
+| `flux/components/airlock-passkey/` | The sidecar for apps that people open with a passkey |
+| `flux/apps/utilities/airlock-whoami-passkey/` | Test app with a passkey, and the example to copy for such apps |
 | `airlock/` | Rust CLI that enrols YubiKeys |
-| `ci/chainsaw/airlock/` | Integration test, with software keys |
+| `ci/chainsaw/airlock/`, `ci/chainsaw/airlock-passkey/` | Integration tests, with software keys, and up to the login page |
 
 ### Enrol a YubiKey
 
@@ -57,13 +60,29 @@ The CA key can't leave its YubiKey, so moving means creating a new CA and signin
 
 All apps currently share one list of people. Groups and levels come with the controller.
 
+### Log in with a passkey
+
+People and their passkeys live in Rauthy, not in Git. The first account is `lucas@axiom.lucasfehres.nl`, with the password from the Secret `rauthy-secrets` (see [Kubernetes.md](Kubernetes.md)).
+
+1. Log in at `https://auth.internal.axiom.lucasfehres.nl/auth/v1/account`, and register a passkey under **MFA**. Register a second one on another device: there is no e-mail reset.
+2. Convert the account to passkey only in the same place. After that the password no longer works.
+
+Someone else needs an account from you, and the group `admin`, which is the only group that Airlock lets in for now. That group doesn't make them an administrator of Rauthy; the role `rauthy_admin` does.
+
+To protect an app with a passkey, follow the steps above with these differences:
+
+1. Copy from `airlock-whoami-passkey`, and use the component `airlock-passkey`.
+2. Add a client for the app to `flux/apps/authentication/rauthy/bootstrap/clients.json`. Rauthy restarts and applies it. A client that you remove from the file has to be deleted in Rauthy as well.
+
+To lock someone out, disable their account in Rauthy. Logging out at the login site ends the sessions of all apps too. Apps notice when their token is renewed, which is at most an hour later. Restarting an app's Pod ends all its sessions at once.
+
 ## What the cluster dictates
 
 | Fact | Consequence |
 | --- | --- |
 | Gateways terminate TLS and forward plain HTTP. | A gateway check doesn't protect the Pod from other Pods. TLS has to end in the Pod. |
 | `secure-gateway/gateway.yaml` waits for traefik/traefik#11975. It is now closed (milestone 3.8; the cluster runs 3.6.7). | Traefik can soon do mTLS itself, but per Gateway or port, not per host, and only up to the gateway. See [Alternatives](#alternatives). |
-| Authentik was removed (`7aa7bdf`), so there is no identity provider. | Certificate levels must work without one. Password, TOTP and passkey levels need one, so they come last. |
+| Authentik was removed (`7aa7bdf`), so there was no identity provider. | Certificate levels work without one. Passkeys got a small new one, Rauthy. |
 | Plane, GitLab, Forgejo, Harbor, attic, qBittorrent and vrh are `Endpoints` pointing outside the cluster. | A Pod sidecar can't cover them. |
 | Kubernetes is 1.34. Pod Certificates went GA in 1.37. | Use cert-manager's `csi-driver-spiffe` for machine identity now and replace it later. |
 | The API server has `anonymous-auth=false`. | Envoy can't fetch the ServiceAccount signing keys (JWKS). The controller has to copy them into its config. |
@@ -92,7 +111,7 @@ With `hardware-certificate`, in order:
 
 The gateway and Envoy do accept TCP before authentication, so Envoy's TLS stack is the attack surface. The app is not.
 
-For `password`, `totp` and `passkey`, Envoy has to serve a login redirect, so HTTP reaches **Envoy** first. It still never reaches the app before login.
+For `passkey`, Envoy has to serve a login redirect, so HTTP reaches **Envoy** first. It still never reaches the app before login.
 
 ## Access levels
 
@@ -100,10 +119,12 @@ For `password`, `totp` and `passkey`, Envoy has to serve a login redirect, so HT
 | --- | --- | --- | --- |
 | `password` | `amr` has `pwd` | No | Yes |
 | `totp` | `pwd` and `otp` | No | Yes |
-| `passkey` | `hwk` or `swk` | No | Yes |
-| `hardware-key` | `hwk`, `pin` and `user` (WebAuthn) | No | Yes |
+| `passkey` | `mfa`, which Rauthy only gives after a passkey | No | Yes |
+| `hardware-key` | A passkey that attests it is on a hardware key. Rauthy can only require that for everyone at once, not per app | No | Yes |
 | `certificate` | Certificate from the software or hardware people CA | Yes | No |
 | `hardware-certificate` | Certificate from the hardware people CA only | Yes | No |
+
+Only `passkey` and `hardware-certificate` are built. Rauthy has no TOTP, and turning on its e-mail codes or `optional_select_mfa` would make `mfa` mean less than a passkey.
 
 Levels are `ClusterAccessLevel` resources with a numeric `strength`, so new combinations (such as `hardware-certificate` plus `totp`) need no code. Only cluster scope can define them.
 
@@ -199,8 +220,22 @@ The controller reads annotations from the **Deployment, StatefulSet or DaemonSet
 ### Login pages
 
 - **Certificate levels have no page.** The browser shows its own certificate picker and the OS asks for the PIN. A refused handshake gives a browser error page, which can't be styled, because it happens before HTTP.
-- **Password, TOTP and passkey levels** use one shared login site, `auth.axiom.lucasfehres.nl`, served by the IdP. Envoy redirects there and back with OIDC. Sidecars never see a password and serve no login pages of their own.
-- **Logged in, but not allowed** (wrong group or too weak a level) gets a small static 403 page from Envoy.
+- **Passkeys** use one shared login site, `auth.internal.axiom.lucasfehres.nl`, served by Rauthy. Envoy redirects there and back with OIDC. Sidecars never see a password and serve no login pages of their own.
+- **Logged in, but not allowed** (wrong group or too weak a level) gets a plain 403 from Envoy.
+
+### How the passkey level works
+
+1. Envoy's OAuth2 filter sends the browser to Rauthy, and exchanges the code it comes back with for a token. Each app is a public client with PKCE, so there are no client secrets.
+2. Envoy keeps the token in an encrypted cookie. The key is made when the Pod starts and stays in its memory.
+3. A separate filter checks the token's signature, issuer and audience on every request. Another checks for `mfa` and the group. A mistake in the OAuth2 filter alone therefore doesn't let anyone in.
+4. The login cookies are removed before the request goes to the app. Envoy would otherwise hand it the decrypted token.
+
+- **Other sites.** Browsers treat all of `*.lucasfehres.nl` as one site, so another app there could send requests with your cookie. Envoy refuses any `Origin` but the app's own, which also covers WebSockets.
+- **What `mfa` proves.** Rauthy derives it from having a passkey, not from having just used one. `session_renew_mfa` closes that gap by asking for the passkey at every login.
+- **One IP address.** The gateway passes TLS through, so Rauthy sees every visitor as the gateway. Its IP blocking is off, as it would lock out everyone.
+- **Passkeys are tied to `axiom.lucasfehres.nl`**, not to the login site's own name. The site can move to another name below it, such as a public `auth.axiom.lucasfehres.nl`, without anyone registering again.
+- **No backup.** The database is in one Ceph volume. Losing it means starting over with the first account and registering passkeys again; the apps come back from Git.
+- **Sessions** renew every hour, and end after 12 hours without use.
 
 The login site itself can't sit behind an IdP level, or nobody could log in.
 
@@ -392,14 +427,21 @@ Each phase is useful on its own.
 | --- | --- | --- |
 | 0 | Local Envoy with a test CA, then a `whoami` Pod on the cluster | All tests below pass |
 | 1 | **Built:** gateway, network lock, enrolment CLI, sidecar component, `whoami`, DavMail's web desktop | DavMail opens with the YubiKey only, and `10.67.3.4:14500` no longer answers |
-| 2 | SPIFFE driver, cert-manager approver change, `:9443`, `egress` | Two workloads talk with ServiceAccount identity |
-| 3 | CRDs, controller, Kyverno injection, namespace floor | The hand-written config is gone |
-| 4 | NixOS module for GitLab and Plane | Port 80 is closed on both VMs |
-| 5 | IdP and the login levels | Only if you need `password`, `totp` or `passkey` |
+| 2 | **Built:** Rauthy and the passkey level | DavMail opens with a passkey |
+| 3 | SPIFFE driver, cert-manager approver change, `:9443`, `egress` | Two workloads talk with ServiceAccount identity |
+| 4 | CRDs, controller, Kyverno injection, namespace floor | The hand-written config is gone |
+| 5 | NixOS module for GitLab and Plane | Port 80 is closed on both VMs |
 
 DavMail first because it is a remote desktop with your mail in it, reachable from every private network, and its manifests are plain YAML in this repo. Its web desktop is also published directly on two LoadBalancer addresses, which the lock closes.
 
-For phase 5, use Authelia rather than bringing Authentik back: its configuration is a file, so it fits GitOps, and it reports `pwd`, `otp`, `hwk`, `swk`, `pin` and `user` in `amr`, which is what the levels need.
+### Choice of login server
+
+| Option | Verdict |
+| --- | --- |
+| **Rauthy** | **Chosen.** Written in Rust, one small process with its own database, reads its clients from Git, and reports how you logged in. |
+| Kanidm | Also Rust, but always leaves `amr` empty (checked in 1.12.4), so Airlock can't tell a passkey from a password. |
+| Authelia | Reports the most detail (`hwk`, `pin`, `user`) and is configured from a file, but is written in Go. The fallback if `hardware-key` per app or TOTP is needed. |
+| Pocket ID | Passkeys only, which fits, but is written in Go. |
 
 ### Tests for phase 0
 
@@ -411,7 +453,7 @@ For phase 5, use Authelia rather than bringing Authentik back: its configuration
 6. Cilium passes TLS through on the new Gateway while `internal-gateway` keeps working. **Passed on Axiom.**
 7. A workload can't get a certificate for another ServiceAccount.
 8. A real YubiKey, with PIN and touch. **Passed on Axiom** in Chrome on macOS, with the CA and the login key on one YubiKey. _Unproven in Safari._
-9. Before phase 5: Envoy's OAuth2 filter combined with checks on `amr`. _Unproven, and Envoy's documentation calls that filter under active development._ Fallback: `ext_authz` to Authelia.
+9. **Passed locally**, with Rauthy, Chrome and a virtual passkey: only a passkey gets in. A password alone, a token without `mfa`, the wrong group, changed cookies, and requests from another site are refused without the app noticing. Renewal and WebSockets work. _Unproven in Safari and with a real passkey._
 
 ## Repository changes
 
@@ -425,7 +467,7 @@ For phase 5, use Authelia rather than bringing Authentik back: its configuration
 - [Kubernetes 1.37: Pod Certificates](https://kubernetes.io/blog/2026/08/28/kubernetes-v1-37-pod-certificates-and-cluster-trust-bundles/)
 - [cert-manager: csi-driver-spiffe](https://cert-manager.io/docs/usage/csi-driver-spiffe/) and [its installation](https://cert-manager.io/docs/usage/csi-driver-spiffe/installation/)
 - [Yubico: PIV attestation](https://developers.yubico.com/PIV/Introduction/PIV_attestation.html)
-- [Authelia: authentication method references](https://www.authelia.com/reference/guides/authentication-method-references/)
+- [Rauthy](https://sebadob.github.io/rauthy/) and [Authelia: authentication method references](https://www.authelia.com/reference/guides/authentication-method-references/)
 - [Envoy: TLS validation context](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto) and [OAuth2 filter](https://envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/oauth2_filter)
 - [HTTP/2 connection coalescing](https://daniel.haxx.se/blog/2016/08/18/http2-connection-coalescing/)
 - [Certificate support on iOS browsers](https://learn.microsoft.com/en-ie/Entra/Identity/Authentication/concept-certificate-based-authentication-mobile-ios)

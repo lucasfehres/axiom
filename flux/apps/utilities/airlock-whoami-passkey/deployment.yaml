@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: whoami
+    labels:
+        airlock.axiom.lucasfehres.nl/inject: "true"
+spec:
+    replicas: 1
+    selector:
+        matchLabels:
+            app: whoami
+    template:
+        metadata:
+            labels:
+                app: whoami
+        spec:
+            automountServiceAccountToken: false
+            containers:
+                - name: whoami
+                  image: traefik/whoami:v1.10.3
+                  args:
+                      - --port=8080
+                      # logs every request, so that you can see that refused ones never arrive
+                      - --verbose
+                  ports:
+                      - containerPort: 8080
+                        name: http
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL

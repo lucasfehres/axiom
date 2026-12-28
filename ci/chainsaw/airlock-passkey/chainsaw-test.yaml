@@ -1,0 +1,25 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+    name: airlock-passkey
+spec:
+    # the apps bring their own namespaces, as in production
+    namespace: airlock-whoami-passkey
+    steps:
+        - try:
+              - script:
+                    timeout: 6m
+                    content: ./test.sh
+          catch:
+              - script:
+                    content: |
+                        kubectl get pods,certificates,gateways,tlsroutes -n airlock-whoami-passkey
+                        kubectl get pods,certificates,pvc -n rauthy
+                        kubectl logs -n airlock-whoami-passkey deploy/whoami --all-containers --tail=50
+                        kubectl logs -n rauthy rauthy-0 --tail=50
+          finally:
+              - script:
+                    content: |
+                        kubectl delete namespace airlock-whoami-passkey rauthy --ignore-not-found
+                        kubectl delete clusterissuer ci-airlock --ignore-not-found
+                        kubectl delete certificate,secret ci-airlock -n cert-manager --ignore-not-found
