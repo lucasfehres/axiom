@@ -1,7 +1,8 @@
+# CloudNativePG deletes a PodMonitor that has the same name as its cluster
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-    name: rauthy-postgres
+    name: rauthy-postgres-metrics
     namespace: rauthy
 spec:
     selector:
