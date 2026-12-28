@@ -6,11 +6,10 @@ mod device;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
-use device::Device;
+use device::{CaSlot, Device};
 use std::{fs, io, path::PathBuf};
 
 const PEOPLE_SLOT: &str = "9a";
-const CA_SLOT: &str = "9c";
 
 #[derive(Parser)]
 #[command(about = "Enrols YubiKeys for Airlock (docs/Airlock.md)")]
@@ -21,11 +20,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Create the people CA on a YubiKey that you then keep offline (slot 9c)
+    /// Create the people CA on a YubiKey, preferably one that you then keep offline
     CaInit {
         /// Serial number of the CA YubiKey (`ykman list --serials`)
         #[arg(long)]
         ca_device: u32,
+        /// Slot of the CA key
+        #[arg(long, value_enum, default_value = "9c")]
+        ca_slot: CaSlot,
         /// Where to write the CA certificate
         #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
         ca: PathBuf,
@@ -43,6 +45,9 @@ enum Cmd {
         /// Serial number of the CA YubiKey
         #[arg(long)]
         ca_device: u32,
+        /// Slot of the CA key
+        #[arg(long, value_enum, default_value = "9c")]
+        ca_slot: CaSlot,
         /// The CA certificate that ca-init wrote
         #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
         ca: PathBuf,
@@ -55,6 +60,9 @@ enum Cmd {
         /// Use the key that is already in the slot: to renew its certificate, or after a failed attempt
         #[arg(long)]
         existing_key: bool,
+        /// Destroy the key that is in the slot, and create a new one
+        #[arg(long, conflicts_with = "existing_key")]
+        replace_key: bool,
     },
     /// Check the attestation of a key that is already on a YubiKey, and print its pin
     Verify {
@@ -69,36 +77,39 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Cmd::CaInit {
             ca_device,
+            ca_slot,
             ca,
             existing_key,
         } => {
             let device = Device::wait_for(ca_device, "CA")?;
             if !existing_key {
-                device.require_empty(CA_SLOT)?;
+                device.require_empty(ca_slot.name())?;
                 confirm(&format!(
-                    "Create the people CA in slot {CA_SLOT} of YubiKey {ca_device}?"
+                    "Create the people CA in slot {} of YubiKey {ca_device}?",
+                    ca_slot.name()
                 ))?;
-                device.generate(CA_SLOT, "always", "always")?;
+                device.generate(ca_slot.name(), "always", "always")?;
             }
-            let pem = ca::create(&device.signer(&device.attest(CA_SLOT)?)?)?;
-            device.import_certificate(CA_SLOT, &pem)?;
+            let pem = ca::create(&device.signer(ca_slot, &device.attest(ca_slot.name())?)?)?;
+            device.import_certificate(ca_slot.name(), &pem)?;
             fs::write(&ca, pem)?;
-            println!(
-                "Wrote the CA certificate to {}. Commit it, and keep this YubiKey offline.",
-                ca.display()
-            );
+            println!("Wrote the CA certificate to {}. Commit it.", ca.display());
         }
         Cmd::Enroll {
             name,
             device: serial,
             ca_device,
+            ca_slot,
             ca,
             keys,
             days,
             existing_key,
+            replace_key,
         } => {
             ca::check_name(&name)?;
-            ensure!(serial != ca_device, "the CA needs its own YubiKey");
+            if serial == ca_device {
+                eprintln!("Note: the CA is on this YubiKey too. Move it to one that you keep offline when you can.");
+            }
             let ca_pem = fs::read_to_string(&ca)?;
 
             let device = Device::wait_for(serial, "person's")?;
@@ -107,10 +118,21 @@ fn main() -> Result<()> {
                     "Replace the certificate in slot {PEOPLE_SLOT} of YubiKey {serial}, and keep its key?"
                 ))?;
             } else {
-                device.require_empty(PEOPLE_SLOT)?;
-                confirm(&format!(
-                    "Create a key for {name} in slot {PEOPLE_SLOT} of YubiKey {serial}?"
-                ))?;
+                // before destroying anything, make sure that the CA can sign for the new key
+                let ca_key = Device::wait_for(ca_device, "CA")?.attest(ca_slot.name())?;
+                ca::check_belongs(&ca_pem, &ca_key.spki)?;
+                let device = Device::wait_for(serial, "person's")?;
+                if replace_key {
+                    confirm(&format!(
+                        "PERMANENTLY DESTROY the key in slot {PEOPLE_SLOT} of YubiKey {serial}, and create one for {name}?\n\
+                         Everything that uses the old key stops working, such as macOS login and SSH. This can't be undone."
+                    ))?;
+                } else {
+                    device.require_empty(PEOPLE_SLOT)?;
+                    confirm(&format!(
+                        "Create a key for {name} in slot {PEOPLE_SLOT} of YubiKey {serial}?"
+                    ))?;
+                }
                 // touching once covers 15 seconds, as browsers open several connections at a time
                 device.generate(PEOPLE_SLOT, "once", "cached")?;
             }
@@ -118,7 +140,7 @@ fn main() -> Result<()> {
             key.require_pin_and_touch()?;
 
             let ca_key = Device::wait_for(ca_device, "CA")?;
-            let ca_key = ca_key.signer(&ca_key.attest(CA_SLOT)?)?;
+            let ca_key = ca_key.signer(ca_slot, &ca_key.attest(ca_slot.name())?)?;
             let pem = ca::issue(&ca_pem, ca_key, &name, &key.spki, days)?;
 
             Device::wait_for(serial, "person's")?.import_certificate(PEOPLE_SLOT, &pem)?;

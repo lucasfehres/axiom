@@ -1,6 +1,7 @@
 //! Talks to YubiKeys: Yubico's `ykman` manages keys, and the `yubikey` crate signs, which ykman can't do for us.
 
 use anyhow::{Context, Result, bail, ensure};
+use clap::ValueEnum;
 use rcgen::{PublicKeyData, SignatureAlgorithm, SigningKey, SubjectPublicKeyInfo};
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,7 +10,7 @@ use std::{
     thread::sleep,
     time::Duration,
 };
-use yubikey::piv::{AlgorithmId, SlotId, sign_data};
+use yubikey::piv::{AlgorithmId, RetiredSlotId, SlotId, sign_data};
 use zeroize::Zeroizing;
 
 use crate::attestation::{Attestation, KeyType};
@@ -70,7 +71,7 @@ impl Device {
         ] {
             if self.command(args).stdin(Stdio::null()).output()?.status.success() {
                 bail!(
-                    "slot {slot} of YubiKey {} is in use; delete its key yourself if you don't need it",
+                    "slot {slot} of YubiKey {} is in use, choose another YubiKey",
                     self.serial
                 );
             }
@@ -120,12 +121,13 @@ impl Device {
         result.map(drop)
     }
 
-    /// The key in slot 9c, for signing certificates
-    pub fn signer(&self, attestation: &Attestation) -> Result<Signer> {
+    /// The CA key, for signing certificates
+    pub fn signer(&self, slot: CaSlot, attestation: &Attestation) -> Result<Signer> {
         attestation.require_pin_and_touch()?;
         ensure!(attestation.key_type == KeyType::P256, "the CA key must be EC P-256");
         Ok(Signer {
             serial: self.serial,
+            slot: slot.id(),
             public: SubjectPublicKeyInfo::from_der(&attestation.spki)?,
             pin: Zeroizing::new(rpassword::prompt_password(format!(
                 "PIN of the CA YubiKey, {}: ",
@@ -135,8 +137,36 @@ impl Device {
     }
 }
 
+/// Where the CA key is
+#[derive(Clone, Copy, ValueEnum)]
+pub enum CaSlot {
+    /// Digital signature
+    #[value(name = "9c")]
+    Signature,
+    /// The first "retired" slot, for when 9c is in use. Browsers and macOS don't use it.
+    #[value(name = "82")]
+    Retired,
+}
+
+impl CaSlot {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Signature => "9c",
+            Self::Retired => "82",
+        }
+    }
+
+    fn id(self) -> SlotId {
+        match self {
+            Self::Signature => SlotId::Signature,
+            Self::Retired => SlotId::Retired(RetiredSlotId::R1),
+        }
+    }
+}
+
 pub struct Signer {
     serial: u32,
+    slot: SlotId,
     public: SubjectPublicKeyInfo,
     pin: Zeroizing<String>,
 }
@@ -147,12 +177,7 @@ impl Signer {
         // one attempt only, as a few wrong ones block the PIN
         device.verify_pin(self.pin.as_bytes()).context("wrong PIN?")?;
         eprintln!("Touch the CA YubiKey, {}", self.serial);
-        let signature = sign_data(
-            &mut device,
-            &Sha256::digest(msg),
-            AlgorithmId::EccP256,
-            SlotId::Signature,
-        )?;
+        let signature = sign_data(&mut device, &Sha256::digest(msg), AlgorithmId::EccP256, self.slot)?;
         Ok(signature.to_vec())
     }
 }

@@ -28,13 +28,7 @@ pub fn issue(ca_pem: &str, ca_key: impl SigningKey, name: &str, spki: &[u8], day
     check_name(name)?;
     ensure!((1..=825).contains(&days), "the validity must be between 1 and 825 days");
 
-    // a certificate signed by another key than the CA in Git would only fail later, in the browser
-    let (_, pem) = x509_parser::pem::parse_x509_pem(ca_pem.as_bytes()).context("the CA certificate")?;
-    let ca = pem.parse_x509()?;
-    ensure!(
-        ca.public_key().subject_public_key.data.as_ref() == ca_key.der_bytes(),
-        "the CA certificate doesn't belong to the key on the CA YubiKey"
-    );
+    check_belongs(ca_pem, &ca_key.subject_public_key_info())?;
 
     let mut params = CertificateParams::default();
     params.distinguished_name.push(DnType::CommonName, name);
@@ -45,6 +39,16 @@ pub fn issue(ca_pem: &str, ca_key: impl SigningKey, name: &str, spki: &[u8], day
 
     let issuer = Issuer::from_ca_cert_pem(ca_pem, ca_key)?;
     Ok(params.signed_by(&SubjectPublicKeyInfo::from_der(spki)?, &issuer)?.pem())
+}
+
+/// A certificate signed by another key than the CA in Git would only fail later, in the browser
+pub fn check_belongs(ca_pem: &str, spki: &[u8]) -> Result<()> {
+    let (_, pem) = x509_parser::pem::parse_x509_pem(ca_pem.as_bytes()).context("the CA certificate")?;
+    ensure!(
+        pem.parse_x509()?.public_key().raw == spki,
+        "the CA certificate doesn't belong to the key on the CA YubiKey"
+    );
+    Ok(())
 }
 
 /// The value for Envoy's verify_certificate_spki

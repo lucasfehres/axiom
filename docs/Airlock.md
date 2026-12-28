@@ -21,11 +21,9 @@ Design for putting authentication and HTTPS in front of plain-HTTP workloads, wi
 | `airlock/` | Rust CLI that enrols YubiKeys |
 | `ci/chainsaw/airlock/` | Integration test, with software keys |
 
-Until someone is enrolled, Airlock refuses everyone: the CA in Git is a placeholder whose key was never saved.
-
 ### Enrol a YubiKey
 
-You need two: one that becomes the CA and then stays offline, and one per person to use every day. The commands use empty slots only (9c on the CA, 9a on the other), and never overwrite a key. Change the default PIN and management key first with `ykman piv access`.
+You need two: one that becomes the CA and then stays offline, and one per person to use every day. The commands use empty slots (9c on the CA, 9a on the other), and only overwrite a key with `--replace-key`. Change the default PIN and management key first with `ykman piv access`.
 
 ```sh
 nix-shell airlock/shell.nix
@@ -34,9 +32,21 @@ cargo run --manifest-path airlock/Cargo.toml -- ca-init --ca-device <CA serial>
 cargo run --manifest-path airlock/Cargo.toml -- enroll lucas --device <serial> --ca-device <CA serial>
 ```
 
-Then replace the placeholder pin in `flux/components/airlock/people.yaml` with the printed line, and commit it with `people-hardware.pem` and the public key that `enroll` wrote to `people-keys/`. CI refuses a pin without its public key, because it couldn't tell which cryptography that person uses. To remove someone, delete both. Certificates last a year. To renew one, run `enroll` again with `--existing-key`, which keeps the same pin.
+With only one YubiKey, use its serial for both, and add `--ca-slot 82` to both commands to put the CA in a slot that nothing else uses. This is weaker: whoever has that YubiKey and its PIN can also sign certificates for other keys. Those keys still don't get in without a pin in Git. Once there is a second YubiKey, move the CA to it.
+
+If slot 9a is in use, `--replace-key` destroys the key in it and creates a new one. That can't be undone, so first check what uses the old key, such as macOS login (`sc_auth identities`) and SSH.
+
+Then add the printed line to `flux/components/airlock/people.yaml`, and commit it with `people-hardware.pem` and the public key that `enroll` wrote to `people-keys/`. CI refuses a pin without its public key, because it couldn't tell which cryptography that person uses. To remove someone, delete both. Certificates last a year. To renew one, run `enroll` again with `--existing-key`, which keeps the same pin.
 
 `airlock verify --device <serial>` checks a key that is already on a YubiKey without changing anything. `--existing-key` can also enrol such a key, if it was generated on the device and needs a PIN and a touch. It replaces the certificate in slot 9a, so anything that uses the old one stops working.
+
+### Move the CA
+
+The CA key can't leave its YubiKey, so moving means creating a new CA and signing everyone's certificate again. Their keys and pins stay the same. The same goes for a lost CA: nobody is locked out until their certificate expires, but nobody can be enrolled either.
+
+1. Run `ca-init` for the new YubiKey with `--ca new-ca.pem`. Append that file to `flux/components/airlock/people-hardware.pem`, and merge. Airlock now accepts both CAs.
+2. Run `enroll` with `--existing-key --ca new-ca.pem` for every YubiKey.
+3. Remove the old certificate from `people-hardware.pem`, and merge.
 
 ### Protect another app
 

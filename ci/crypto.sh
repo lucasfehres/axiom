@@ -88,8 +88,6 @@ while read -r file; do
     grep -qF -e "- $key" "$people" || fail "$file isn't in $people, so remove it"
 done < <(git ls-files -- "$people_keys")
 while read -r key; do
-    # the placeholder, which no key matches
-    [ "$key" = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= ] && continue
     [ -n "${pins[$key]:-}" ] || fail "$people lets in $key, but its public key isn't in $people_keys"
 done < <(yq -o=json "$people" | jq -r '.. | objects | .verify_certificate_spki // empty | .[]')
 
