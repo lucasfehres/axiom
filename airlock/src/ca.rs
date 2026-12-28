@@ -52,6 +52,22 @@ pub fn pin(spki: &[u8]) -> String {
     BASE64_STANDARD.encode(Sha256::digest(spki))
 }
 
+/// The public key as PEM, and a file name for it. Kept in Git because a pin doesn't show which algorithm its key uses.
+pub fn public_key_file(name: &str, spki: &[u8]) -> (String, String) {
+    let id: String = Sha256::digest(spki)[..4].iter().map(|b| format!("{b:02x}")).collect();
+    let base64 = BASE64_STANDARD.encode(spki);
+    let lines: Vec<_> = base64
+        .as_bytes()
+        .chunks(64)
+        .map(|l| str::from_utf8(l).expect("base64 is ASCII"))
+        .collect();
+    let pem = format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----\n",
+        lines.join("\n")
+    );
+    (format!("{name}-{id}.pem"), pem)
+}
+
 pub fn check_name(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty()
@@ -97,6 +113,14 @@ mod tests {
         );
         let eku = cert.extended_key_usage().unwrap().unwrap();
         assert!(eku.value.client_auth && !eku.value.server_auth && !eku.value.any);
+    }
+
+    #[test]
+    fn writes_the_public_key_as_pem() {
+        let key = KeyPair::generate().unwrap();
+        let (file, pem) = public_key_file("lucas", &key.subject_public_key_info());
+        assert!(file.starts_with("lucas-") && file.ends_with(".pem"));
+        assert_eq!(pem, key.public_key_pem().replace("\r\n", "\n"));
     }
 
     #[test]

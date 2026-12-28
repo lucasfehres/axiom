@@ -4,7 +4,7 @@ Three layers, all driven by `just` recipes inside the Nix shell (`shell.nix`), s
 
 | Recipe | Layer | What it does |
 | --- | --- | --- |
-| `just ci-lint` | 1 | `flux build` every Kustomization in `flux/clusters/*/`, `kubeconform` the output, `kyverno test` (`ci/kyverno-tests/`) |
+| `just ci-lint` | 1 | `flux build` every Kustomization in `flux/clusters/*/`, `kubeconform` the output, `kyverno test` (`ci/kyverno-tests/`), and check the cryptography in use against `docs/crypto.yaml` (`ci/crypto.sh`) |
 | `just ci-kind-up` | 2 | Creates a kind cluster, installs the hand-applied CRDs and Flux, and reconciles `flux/clusters/ci` |
 | `just ci-test` | 3 | Runs the Chainsaw tests in `ci/chainsaw/` against that cluster |
 | `just ci-kind-down` | | Deletes the kind cluster |

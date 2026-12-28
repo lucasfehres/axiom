@@ -95,6 +95,14 @@ grep -q 'root' "$tmp/body" && fail "a client can set X-Airlock-User"
 [ "$(status lucas -H 'Host: other.example')" = 421 ] || fail "expected 421 for another Host"
 [ "$(status lucas)" = 200 ] || fail "the allowed key stopped working"
 
+# what docs/crypto.yaml says, on the wire
+tls() {
+    openssl s_client -connect 127.0.0.1:8443 -servername "$host" -cert "$tmp/lucas.pem" -key "$tmp/lucas.key" "$@" </dev/null 2>&1 || true
+}
+grep -q 'TLSv1.3' <<<"$(tls -groups X25519MLKEM768)" || fail "the sidecar doesn't do quantum-safe key exchange"
+grep -q 'Cipher is (NONE)' <<<"$(tls -tls1_2)" || fail "the sidecar still accepts TLS 1.2"
+echo "ok: TLS 1.3 only, with quantum-safe key exchange"
+
 # around the sidecar, from another Pod in the namespace. The sidecar's port shows that the Pod can be reached at all.
 reach() {
     kubectl exec -n "$ns" client -- curl -sk -m 3 -o /dev/null -w '%{time_connect}' "$1://$ip:$2/" 2>/dev/null || true

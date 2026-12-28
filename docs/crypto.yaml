@@ -1,0 +1,57 @@
+# Which cryptography we use, and until when. `ci/crypto.sh` (part of `just ci-lint`) compares this with the
+# repository. It fails on an algorithm that isn't listed here, that is past its remove_by date, or that nothing uses
+# anymore, and warns after deprecated_after.
+#
+# The dates are NIST's for algorithms that quantum computers break: https://doi.org/10.6028/NIST.IR.8547 (tables 2, 4).
+# If something gets broken earlier, move its dates forward and CI shows where it is used.
+
+# checked: TLS settings of every Envoy config in flux/
+tls_versions:
+    TLSv1_3: {}
+tls_key_exchange:
+    # hybrid with ML-KEM: traffic recorded today stays secret, even from a future quantum computer
+    X25519MLKEM768: {}
+    # for clients without ML-KEM
+    X25519: &quantum_vulnerable
+        quantum_vulnerable: true
+        deprecated_after: 2030-12-31
+        remove_by: 2035-12-31
+# Signatures only have to hold during the handshake, so unlike key exchange, these can wait for quantum-safe
+# replacements that YubiKeys, browsers and Let's Encrypt support.
+tls_signatures:
+    ecdsa_secp256r1_sha256: *quantum_vulnerable
+    # for people with an RSA key on their YubiKey
+    rsa_pss_rsae_sha256: *quantum_vulnerable
+
+# checked: every cert-manager Certificate, and every certificate file in Git
+certificate_keys:
+    ECDSA-256: *quantum_vulnerable
+    # cert-manager's default when a Certificate doesn't set privateKey, and Yubico's attestation CAs
+    RSA-2048: *quantum_vulnerable
+certificate_signatures:
+    ecdsa-with-SHA256: *quantum_vulnerable
+    sha256WithRSAEncryption: *quantum_vulnerable
+
+# checked: the key of everyone who can log in to Airlock (flux/components/airlock/people-keys). Unlike the lists above,
+# this is what people may enrol, so it can have algorithms that nobody uses.
+people_keys:
+    ECDSA-256: *quantum_vulnerable
+    RSA-2048: *quantum_vulnerable
+
+# NOT checked, so keep this up to date by hand
+by_hand:
+    - what: Airlock's list of allowed keys (flux/components/airlock/people.yaml)
+      algorithms: [SHA-256]
+    - what: Keys that the Airlock CLI creates and signs with (airlock/src), limited to what YubiKeys support
+      algorithms: [ECDSA-256, SHA-256]
+    - what: TLS 1.3 cipher suites, which Envoy doesn't let us choose
+      algorithms: [AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305]
+
+# known gaps: these use cryptography that isn't inventoried yet
+not_tracked:
+    - TLS settings of the Traefik and Cilium gateways, which are those projects' defaults
+    - Certificates that cert-manager makes for Gateways from annotations
+    - WireGuard, Tailscale, ZeroTier, Liqo and kilo tunnels
+    - SSH and age keys in nix/, including the ones people log in with
+    - Passwords, passkeys and TOTP in the applications themselves
+    - Encryption in databases, Ceph, backups and applications

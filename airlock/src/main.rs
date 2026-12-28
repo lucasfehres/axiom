@@ -46,6 +46,9 @@ enum Cmd {
         /// The CA certificate that ca-init wrote
         #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
         ca: PathBuf,
+        /// Folder for the public keys of everyone who is enrolled
+        #[arg(long, default_value = "flux/components/airlock/people-keys")]
+        keys: PathBuf,
         /// Days until the certificate expires
         #[arg(long, default_value_t = 365)]
         days: i64,
@@ -90,6 +93,7 @@ fn main() -> Result<()> {
             device: serial,
             ca_device,
             ca,
+            keys,
             days,
             existing_key,
         } => {
@@ -118,8 +122,18 @@ fn main() -> Result<()> {
             let pem = ca::issue(&ca_pem, ca_key, &name, &key.spki, days)?;
 
             Device::wait_for(serial, "person's")?.import_certificate(PEOPLE_SLOT, &pem)?;
-            println!("Enrolled. To let this key in, add it to flux/components/airlock/people.yaml:\n");
-            println!("              - {} # {name}, YubiKey {serial}", ca::pin(&key.spki));
+            let (file, public_key) = ca::public_key_file(&name, &key.spki);
+            fs::create_dir_all(&keys)?;
+            fs::write(keys.join(&file), public_key)?;
+            println!("Enrolled, and wrote the public key to {}.", keys.join(&file).display());
+            println!("To let this key in, commit that file and add this to flux/components/airlock/people.yaml:\n");
+            // no serial number, as the repository is public
+            println!(
+                "              - {} # {file}, {:?}, firmware {}",
+                ca::pin(&key.spki),
+                key.key_type,
+                key.firmware
+            );
         }
         Cmd::Verify { device, slot } => {
             let key = Device::wait_for(device, "")?.attest(&slot)?;

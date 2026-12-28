@@ -34,7 +34,7 @@ cargo run --manifest-path airlock/Cargo.toml -- ca-init --ca-device <CA serial>
 cargo run --manifest-path airlock/Cargo.toml -- enroll lucas --device <serial> --ca-device <CA serial>
 ```
 
-Then replace the placeholder pin in `flux/components/airlock/people.yaml` with the printed line, and commit it with `people-hardware.pem`. Certificates last a year. To renew one, run `enroll` again with `--existing-key`, which keeps the same pin.
+Then replace the placeholder pin in `flux/components/airlock/people.yaml` with the printed line, and commit it with `people-hardware.pem` and the public key that `enroll` wrote to `people-keys/`. CI refuses a pin without its public key, because it couldn't tell which cryptography that person uses. To remove someone, delete both. Certificates last a year. To renew one, run `enroll` again with `--existing-key`, which keeps the same pin.
 
 `airlock verify --device <serial>` checks a key that is already on a YubiKey without changing anything. `--existing-key` can also enrol such a key, if it was generated on the device and needs a PIN and a touch. It replaces the certificate in slot 9a, so anything that uses the old one stops working.
 
@@ -352,6 +352,18 @@ Don't tell clusters apart by a token's `iss`. Axiom uses the default `https://ku
 - **Chrome on iOS** doesn't support client certificates. Safari on iOS needs the Yubico Authenticator app.
 - **Non-HTTP ports**, such as DavMail's IMAP and SMTP. They need an explicit extra policy and stay as they are today.
 
+## Cryptography
+
+`docs/crypto.yaml` lists the algorithms we use, with the date by which it has to go. `ci-lint` compares it with the repository and fails on anything unlisted or overdue. `ci/crypto.sh --list` shows what is used where. The file also says what it doesn't cover yet, which is most of the cluster outside Airlock.
+
+To see which keys people log in with, look for `people_keys` in that output. When an algorithm has to go, CI names everyone who still uses it, and they enrol again with a new key.
+
+For Airlock:
+
+- TLS 1.3 only. With TLS 1.2, Envoy accepted SHA-1 signatures from RSA keys.
+- Key exchange is quantum safe (X25519 with ML-KEM-768) for clients that support it, with X25519 for the others.
+- Certificates and YubiKey keys are **not** quantum safe. PIV on current YubiKeys has no quantum-safe signatures. That is a smaller risk: a signature can't be forged afterwards, while recorded traffic can be decrypted later.
+
 ## Alternatives
 
 | Option | Verdict |
@@ -381,7 +393,7 @@ For phase 5, use Authelia rather than bringing Authentik back: its configuration
 
 ### Tests for phase 0
 
-1. **Passed locally**, with TLS 1.2 and 1.3. No certificate, a certificate from the right CA without a pin, and a pinned key with a certificate from the wrong CA are all refused in the handshake, and the app gets no connection. So Envoy enforces the CA and the pin together. Also passed: a valid handshake without a request doesn't reach the app, an unexpected `Host` gets `421`, forged `X-Airlock-*` headers are replaced, and only the hardware CA is offered to the browser.
+1. **Passed locally.** No certificate, a certificate from the right CA without a pin, and a pinned key with a certificate from the wrong CA are all refused in the handshake, and the app gets no connection. So Envoy enforces the CA and the pin together. Also passed: a valid handshake without a request doesn't reach the app, an unexpected `Host` gets `421`, forged `X-Airlock-*` headers are replaced, and only the hardware CA is offered to the browser.
 2. **Passed locally.** After a pin is removed, new connections fail without a restart, and a newly added pin works. On the machine port, only the exact ServiceAccount gets through.
 3. **Passed on kind**, with a `NetworkPolicy`: another Pod reaches 8443 but not the app port, and does reach the app port when the policy is removed. _Unproven with the Cilium policy._
 4. **Passed on kind:** without the sidecar, the app is unreachable.

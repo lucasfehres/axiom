@@ -36,8 +36,17 @@ static_resources:
                             alpn_protocols:
                                 - h2
                                 - http/1.1
+                            # never rely on Envoy's defaults here: every value has to be in docs/crypto.yaml, which CI checks
                             tls_params:
-                                tls_minimum_protocol_version: TLSv1_2
+                                # 1.2 would allow SHA-1 signatures; 1.3's cipher suites are all fine, and fixed by Envoy
+                                tls_minimum_protocol_version: TLSv1_3
+                                tls_maximum_protocol_version: TLSv1_3
+                                ecdh_curves:
+                                    - X25519MLKEM768
+                                    - X25519
+                                signature_algorithms:
+                                    - ecdsa_secp256r1_sha256
+                                    - rsa_pss_rsae_sha256
                             tls_certificate_sds_secret_configs:
                                 - name: server
                                   sds_config:
