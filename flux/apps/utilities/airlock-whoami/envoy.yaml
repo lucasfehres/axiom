@@ -1,0 +1,138 @@
+# To protect another app, copy this file and change the lines marked APP.
+node: # required for loading certificates from files
+    id: airlock
+    cluster: airlock
+static_resources:
+    listeners:
+        - name: people
+          address:
+              socket_address:
+                  address: 0.0.0.0
+                  port_value: 8443
+          # one line per connection, including the refused ones
+          access_log:
+              - name: envoy.access_loggers.stdout
+                typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                    log_format:
+                        json_format:
+                            event: connection
+                            time: "%START_TIME%"
+                            from: "%DOWNSTREAM_REMOTE_ADDRESS%"
+                            user: "%DOWNSTREAM_PEER_URI_SAN%"
+                            certificate: "%DOWNSTREAM_PEER_FINGERPRINT_256%"
+                            tls_failure: "%DOWNSTREAM_TRANSPORT_FAILURE_REASON%"
+          filter_chains:
+              - transport_socket_connect_timeout: 60s # leaves time to type a PIN and touch the YubiKey
+                transport_socket:
+                    name: envoy.transport_sockets.tls
+                    typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                        # no valid certificate means no TLS session, so nothing below this runs
+                        require_client_certificate: true
+                        disable_stateless_session_resumption: true
+                        disable_stateful_session_resumption: true
+                        common_tls_context:
+                            alpn_protocols:
+                                - h2
+                                - http/1.1
+                            tls_params:
+                                tls_minimum_protocol_version: TLSv1_2
+                            tls_certificate_sds_secret_configs:
+                                - name: server
+                                  sds_config:
+                                      resource_api_version: V3
+                                      path_config_source:
+                                          path: /etc/airlock/envoy/tls.yaml
+                            validation_context_sds_secret_config:
+                                name: people
+                                sds_config:
+                                    resource_api_version: V3
+                                    path_config_source:
+                                        path: /etc/airlock/people/people.yaml
+                                        # ConfigMap updates replace a symlink in this directory, not the file
+                                        watched_directory:
+                                            path: /etc/airlock/people
+                filters:
+                    - name: envoy.filters.network.http_connection_manager
+                      typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                          stat_prefix: people
+                          use_remote_address: true
+                          normalize_path: true
+                          merge_slashes: true
+                          access_log:
+                              - name: envoy.access_loggers.stdout
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                                    log_format:
+                                        json_format:
+                                            event: request
+                                            time: "%START_TIME%"
+                                            user: "%DOWNSTREAM_PEER_URI_SAN%"
+                                            host: "%REQ(:AUTHORITY)%"
+                                            method: "%REQ(:METHOD)%"
+                                            path: "%PATH(NQ)%"
+                                            status: "%RESPONSE_CODE%"
+                          common_http_protocol_options:
+                              # A removed pin only affects new connections, so these limit how long a locked out key
+                              # keeps working. The first doesn't end running requests or WebSockets, the second does.
+                              max_connection_duration: 3600s
+                              max_stream_duration: 3600s
+                              headers_with_underscores_action: REJECT_REQUEST
+                          upgrade_configs:
+                              - upgrade_type: websocket
+                          http_filters:
+                              - name: envoy.filters.http.header_mutation
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                                    mutations:
+                                        request_mutations:
+                                            # apps can trust these headers, as clients can't set them
+                                            - remove_on_match:
+                                                  key_matcher:
+                                                      prefix: x-airlock-
+                                                      ignore_case: true
+                                            - append:
+                                                  header:
+                                                      key: x-airlock-user
+                                                      value: "%DOWNSTREAM_PEER_URI_SAN%"
+                                                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                              - name: envoy.filters.http.router
+                                typed_config:
+                                    "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                          route_config:
+                              virtual_hosts:
+                                  - name: app
+                                    domains:
+                                        - airlock-whoami.internal.axiom.lucasfehres.nl # APP: hostname
+                                        - airlock-whoami.internal.axiom.lucasfehres.nl:* # APP: hostname
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: app
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  # tells browsers that reuse a connection for another host to open a new one
+                                  - name: misdirected
+                                    domains:
+                                        - "*"
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          direct_response:
+                                              status: 421
+    clusters:
+        - name: app
+          type: STATIC
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: app
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: 127.0.0.1
+                                      port_value: 8080 # APP: port

@@ -1,0 +1,12 @@
+# Who gets in with a YubiKey. Removing a pin locks that key out. Managed by hand, `airlock enroll` prints the line.
+resources:
+    - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+      name: people
+      validation_context:
+          trusted_ca:
+              filename: /etc/airlock/people/people-hardware.pem
+          # A certificate must be from the CA above AND have one of these keys. Never leave this list empty: that
+          # would let in every certificate the CA ever signed.
+          verify_certificate_spki:
+              # placeholder that no key matches, so nobody gets in; remove it after enrolling the first YubiKey
+              - AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

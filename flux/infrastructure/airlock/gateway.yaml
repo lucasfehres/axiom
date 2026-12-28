@@ -1,0 +1,26 @@
+# Passes TLS through to the Airlock sidecars, so it has no certificates and sees no HTTP (docs/Airlock.md).
+#
+# Not a listener on internal-gateway: browsers reuse HTTP/2 connections between hosts that share an IP and a
+# certificate, so with its *.internal wildcard they would send requests for Airlock hosts to the wrong gateway.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+    name: airlock-gateway
+    namespace: kube-system
+spec:
+    gatewayClassName: cilium
+    infrastructure:
+        annotations:
+            lbipam.cilium.io/ips: "10.67.3.8"
+            # every protected host has to be listed (comma separated), to override internal-gateway's *.internal record
+            external-dns.alpha.kubernetes.io/hostname: airlock-whoami.internal.axiom.lucasfehres.nl
+    listeners:
+        - name: passthrough
+          protocol: TLS
+          port: 443
+          hostname: "*.internal.axiom.lucasfehres.nl"
+          tls:
+              mode: Passthrough
+          allowedRoutes:
+              namespaces:
+                  from: All

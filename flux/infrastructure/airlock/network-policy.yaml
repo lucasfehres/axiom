@@ -1,0 +1,21 @@
+# Leaves the Airlock sidecar as the only way into a protected Pod. If the sidecar is missing, the app is unreachable
+# rather than exposed.
+#
+# Policies add up: any other policy selecting these Pods can open the app port again. Cilium also always allows
+# traffic from the Pod's own node, which kubelet probes need.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+    name: airlock
+spec:
+    endpointSelector:
+        matchLabels:
+            airlock.axiom.lucasfehres.nl/inject: "true"
+    ingress:
+        # airlock-gateway
+        - fromEntities:
+              - ingress
+          toPorts:
+              - ports:
+                    - port: "8443"
+                      protocol: TCP

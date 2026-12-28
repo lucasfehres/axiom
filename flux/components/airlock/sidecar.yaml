@@ -1,0 +1,78 @@
+# the kind and name are ignored, the target in kustomization.yaml selects the workloads
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: airlock
+spec:
+    template:
+        metadata:
+            labels:
+                # selects the Pod in the network policy (flux/infrastructure/airlock)
+                airlock.axiom.lucasfehres.nl/inject: "true"
+        spec:
+            initContainers:
+                - name: airlock
+                  image: envoyproxy/envoy:distroless-v1.40.2
+                  # makes this a native sidecar: starts before the app and stops after it
+                  restartPolicy: Always
+                  command:
+                      - /usr/local/bin/envoy
+                  args:
+                      - --config-path
+                      - /etc/airlock/envoy/envoy.yaml
+                      - --concurrency
+                      - "1"
+                      - --log-level
+                      - warning
+                      # needs shared memory, and a Pod is replaced rather than hot restarted
+                      - --disable-hot-restart
+                  ports:
+                      - containerPort: 8443
+                        name: airlock
+                  startupProbe:
+                      tcpSocket:
+                          port: 8443
+                      periodSeconds: 1
+                      failureThreshold: 60
+                  readinessProbe:
+                      tcpSocket:
+                          port: 8443
+                      periodSeconds: 10
+                  resources:
+                      requests:
+                          cpu: 10m
+                          memory: 64Mi
+                      limits:
+                          memory: 256Mi
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      runAsGroup: 65532
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL
+                      seccompProfile:
+                          type: RuntimeDefault
+                  volumeMounts:
+                      - name: airlock-envoy
+                        mountPath: /etc/airlock/envoy
+                        readOnly: true
+                      # no subPath, as those never see updates
+                      - name: airlock-people
+                        mountPath: /etc/airlock/people
+                        readOnly: true
+                      - name: airlock-tls
+                        mountPath: /etc/airlock/tls
+                        readOnly: true
+            volumes:
+                - name: airlock-envoy
+                  configMap:
+                      name: airlock-envoy
+                - name: airlock-people
+                  configMap:
+                      name: airlock-people
+                - name: airlock-tls
+                  secret:
+                      secretName: airlock-tls

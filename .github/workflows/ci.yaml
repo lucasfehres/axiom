@@ -5,6 +5,7 @@ on:
         paths: &paths
             - flux/**
             - ci/**
+            - airlock/**
             - shell.nix
             - justfile
             - .github/workflows/ci.yaml
@@ -22,6 +23,16 @@ jobs:
             - uses: cachix/install-nix-action@v31
 
             - run: nix-shell --run 'just ci-lint'
+
+    airlock:
+        name: Airlock enrolment CLI
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: cachix/install-nix-action@v31
+
+            - run: nix-shell airlock/shell.nix --run 'just airlock-test'
 
     integration:
         name: Integration tests (kind)

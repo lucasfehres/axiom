@@ -1,0 +1,47 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+    name: airlock-ci
+    namespace: airlock-whoami
+spec:
+    gatewayClassName: traefik
+    listeners:
+        - name: passthrough
+          protocol: TLS
+          port: 443
+          hostname: "*.internal.axiom.lucasfehres.nl"
+          tls:
+              mode: Passthrough
+          allowedRoutes:
+              namespaces:
+                  from: Same
+---
+# does what the CiliumClusterwideNetworkPolicy in flux/infrastructure/airlock does in production
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+    name: airlock
+    namespace: airlock-whoami
+spec:
+    podSelector:
+        matchLabels:
+            airlock.axiom.lucasfehres.nl/inject: "true"
+    policyTypes:
+        - Ingress
+    ingress:
+        - ports:
+              - port: 8443
+---
+# calls the Pod from inside the cluster
+apiVersion: v1
+kind: Pod
+metadata:
+    name: client
+    namespace: airlock-whoami
+spec:
+    containers:
+        - name: client
+          image: curlimages/curl:8.17.0
+          command:
+              - sleep
+              - infinity

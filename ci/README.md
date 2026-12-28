@@ -8,12 +8,15 @@ Three layers, all driven by `just` recipes inside the Nix shell (`shell.nix`), s
 | `just ci-kind-up` | 2 | Creates a kind cluster, installs the hand-applied CRDs and Flux, and reconciles `flux/clusters/ci` |
 | `just ci-test` | 3 | Runs the Chainsaw tests in `ci/chainsaw/` against that cluster |
 | `just ci-kind-down` | | Deletes the kind cluster |
+| `just airlock-test` | | Lints and tests the Rust CLI in `airlock/`, in its own shell: `nix-shell airlock/shell.nix --run 'just airlock-test'` |
 
 Run them locally the same way: `nix-shell --run 'just ci-lint'`. `ci-kind-up` needs Docker and, unless `CI_GIT_URL`/`CI_GIT_REF`/`CI_GIT_COMMIT` are set, reconciles your current branch from `origin`, so push it first. The repo must be readable without credentials, since the CI GitRepository has no `secretRef`.
 
 ## The CI cluster (`flux/clusters/ci`)
 
 A small subset of the production cluster that runs on kind: cert-manager, Kyverno (plus policies) and Traefik. Everything that needs hardware or credentials (Rook-Ceph and its dependents, Liqo, kilo, Tailscale, external-dns, Velero, ZeroTier, the `*-endpoint` apps) is left out. It reuses the production workload directories, so it exercises the real manifests. CI-only resources live in `flux/infrastructure/ci/` (the `rook-ceph` namespace the Kyverno policy needs, and a self-signed ClusterIssuer replacing `letsencrypt`).
+
+`ci/chainsaw/airlock/` deploys Airlock's test app from `flux/apps/utilities/airlock-whoami` (see `docs/Airlock.md`) with software keys instead of YubiKeys. Production uses Cilium for its gateway and network policy, which kind doesn't have, so the test replaces those with Traefik and a `NetworkPolicy`; `flux/infrastructure/airlock` itself is only linted. Traefik's passthrough depends on the TLSRoute CRD, so this also catches Gateway API upgrades that break it.
 
 **Keep it updated.** When a component that is part of the CI cluster is renamed, moved or gets different `dependsOn`, change `flux/clusters/ci` and the Chainsaw tests with it. When you add a component that can run on kind, consider adding it.
 

@@ -1,0 +1,18 @@
+[package]
+name = "airlock"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Enrols YubiKeys for Airlock (docs/Airlock.md)"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+rcgen = { version = "0.14", features = ["x509-parser"] }
+rpassword = "7"
+sha2 = "0.10"
+time = "0.3"
+x509-parser = { version = "0.18", features = ["verify"] }
+yubikey = "0.8"
+zeroize = "1"

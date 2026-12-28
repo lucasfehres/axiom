@@ -1,0 +1,20 @@
+# Puts an Envoy sidecar in front of every workload labelled airlock.axiom.lucasfehres.nl/inject=true. It only lets
+# connections with an allowed client certificate through. See docs/Airlock.md.
+#
+# The app using this component provides:
+#   - a ConfigMap `airlock-envoy` with envoy.yaml and tls.yaml (see flux/apps/utilities/airlock-whoami)
+#   - a Secret `airlock-tls` with the server certificate for its hostname
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+    - name: airlock-people
+      files:
+          - people.yaml
+          - people-hardware.pem
+      options:
+          # a fixed name, so that Envoy picks up added and removed people without restarting the Pod
+          disableNameSuffixHash: true
+patches:
+    - path: sidecar.yaml
+      target:
+          labelSelector: airlock.axiom.lucasfehres.nl/inject=true

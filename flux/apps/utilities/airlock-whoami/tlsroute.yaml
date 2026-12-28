@@ -1,0 +1,14 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+    name: whoami
+spec:
+    parentRefs:
+        - name: airlock-gateway
+          namespace: kube-system
+    hostnames:
+        - airlock-whoami.internal.axiom.lucasfehres.nl
+    rules:
+        - backendRefs:
+              - name: whoami
+                port: 8443
