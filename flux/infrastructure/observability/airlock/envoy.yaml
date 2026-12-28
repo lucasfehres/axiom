@@ -132,6 +132,11 @@ static_resources:
                                             - thanos-query.internal.axiom.lucasfehres.nl
                                             - thanos-compactor.internal.axiom.lucasfehres.nl
                                             - thanos-bucketweb.internal.axiom.lucasfehres.nl
+                                            - loki-read.internal.axiom.lucasfehres.nl
+                                            - loki-backend.internal.axiom.lucasfehres.nl
+                                            - loki-gateway.internal.axiom.lucasfehres.nl
+                                            - ceph.internal.axiom.lucasfehres.nl
+                                            - vrh.internal.axiom.lucasfehres.nl
                                         redirect_path_matcher:
                                             path:
                                                 exact: /.airlock/callback
@@ -330,6 +335,56 @@ static_resources:
                                               cluster: thanos-bucketweb
                                               # max_stream_duration is the limit
                                               timeout: 0s
+                                  - name: loki-read
+                                    domains:
+                                        - loki-read.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: loki-read
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: loki-backend
+                                    domains:
+                                        - loki-backend.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: loki-backend
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: loki-gateway
+                                    domains:
+                                        - loki-gateway.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: loki-gateway
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: ceph
+                                    domains:
+                                        - ceph.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: ceph
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
+                                  - name: vrh
+                                    domains:
+                                        - vrh.internal.axiom.lucasfehres.nl
+                                    routes:
+                                        - match:
+                                              prefix: /
+                                          route:
+                                              cluster: vrh
+                                              # max_stream_duration is the limit
+                                              timeout: 0s
                                   # tells browsers that reuse a connection for another host to open a new one
                                   - name: misdirected
                                     domains:
@@ -408,6 +463,66 @@ static_resources:
                                   socket_address:
                                       address: thanos-bucketweb.observability.svc.cluster.local
                                       port_value: 8080
+        - name: loki-read
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: loki-read
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: loki-read.observability.svc.cluster.local
+                                      port_value: 3100
+        - name: loki-backend
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: loki-backend
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: loki-backend.observability.svc.cluster.local
+                                      port_value: 3100
+        - name: loki-gateway
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: loki-gateway
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: loki-gateway.observability.svc.cluster.local
+                                      port_value: 80
+        - name: ceph
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: ceph
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: rook-ceph-mgr-dashboard.rook-ceph.svc.cluster.local
+                                      port_value: 8080
+        - name: vrh
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+              cluster_name: vrh
+              endpoints:
+                  - lb_endpoints:
+                        - endpoint:
+                              address:
+                                  socket_address:
+                                      address: external-vrh.vrh.svc.cluster.local
+                                      port_value: 8470
         # the login site, for exchanging codes and for the keys that sign its tokens
         - name: auth
           type: STRICT_DNS

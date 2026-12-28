@@ -12,6 +12,11 @@ spec:
         - thanos-query.internal.axiom.lucasfehres.nl
         - thanos-compactor.internal.axiom.lucasfehres.nl
         - thanos-bucketweb.internal.axiom.lucasfehres.nl
+        - loki-read.internal.axiom.lucasfehres.nl
+        - loki-backend.internal.axiom.lucasfehres.nl
+        - loki-gateway.internal.axiom.lucasfehres.nl
+        - ceph.internal.axiom.lucasfehres.nl
+        - vrh.internal.axiom.lucasfehres.nl
     rules:
         - backendRefs:
               - name: airlock

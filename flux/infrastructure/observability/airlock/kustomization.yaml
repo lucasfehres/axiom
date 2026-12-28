@@ -1,4 +1,5 @@
-# Logins (docs/Airlock.md) for the web pages of Prometheus, Alertmanager and Thanos, which have none of their own
+# Logins (docs/Airlock.md) for web pages that only people use: Prometheus, Alertmanager, Thanos, Loki, Ceph and
+# vrh, which runs outside the cluster
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: observability

@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop, Prometheus, Alertmanager, Thanos and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop, Prometheus, Alertmanager, Thanos, Loki, Ceph's dashboard, vrh and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -83,7 +83,15 @@ To protect an app with a passkey, follow the steps above with these differences:
 1. Copy from `airlock-whoami-passkey`, and use the component `airlock-passkey`.
 2. Add a client for the app to `flux/apps/authentication/rauthy/bootstrap/clients.json`. Rauthy restarts and applies it. A client that you remove from the file has to be deleted in Rauthy as well.
 
-Apps that an operator or a Helm chart runs can't easily get a sidecar. Prometheus, Alertmanager and Thanos have one Airlock Pod in front of them instead, in `flux/infrastructure/observability/airlock`. The last hop, from that Pod to the app, is plain HTTP inside the cluster. A network policy lets only that Pod and the workloads that need their data reach the apps, so **something new that queries Prometheus, Alertmanager or Thanos has to be added there**.
+Apps that an operator or a Helm chart runs can't easily get a sidecar. Prometheus, Alertmanager, Thanos, Loki, Ceph's dashboard and vrh have one Airlock Pod in front of them instead, in `flux/infrastructure/observability/airlock`. The last hop, from that Pod to the app, is plain HTTP. Network policies let only that Pod and the workloads that need their data reach Prometheus, Alertmanager, Thanos and Loki, so **something new that queries those has to be added there**.
+
+Three ways around that Pod remain:
+
+- `loki-write` has no login, as machines send their logs to it.
+- Ceph's dashboard can be reached from inside the cluster, where only its own password protects it. A mistake in a policy on Ceph's manager could disturb the storage.
+- vrh runs on the home network, where anyone can open its port directly.
+
+Don't put qBittorrent behind a passkey: a phone app uses its API.
 
 To lock someone out, disable their account in Rauthy. Logging out at the login site ends the sessions of all apps too. Apps notice when their token is renewed, which is at most an hour later. Restarting an app's Pod ends all its sessions at once.
 

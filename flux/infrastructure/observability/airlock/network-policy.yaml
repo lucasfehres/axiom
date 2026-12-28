@@ -34,3 +34,30 @@ spec:
               - ports:
                     - port: "9090"
                       protocol: TCP
+---
+# loki-write is left out: it takes in logs from machines outside the cluster, through its own HTTPRoute
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: logs
+spec:
+    endpointSelector:
+        matchLabels:
+            app.kubernetes.io/name: loki
+        matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: NotIn
+              values:
+                  - write
+    ingress:
+        - fromEndpoints:
+              - matchLabels:
+                    app: airlock
+              # its own parts, Grafana's data source, and metrics
+              - matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values:
+                          - loki
+                          - grafana
+                          - prometheus
