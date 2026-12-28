@@ -13,7 +13,7 @@ spec:
         annotations:
             lbipam.cilium.io/ips: "10.67.3.8"
             # every protected host has to be listed (comma separated), to override internal-gateway's *.internal record
-            external-dns.alpha.kubernetes.io/hostname: airlock-whoami.internal.axiom.lucasfehres.nl
+            external-dns.alpha.kubernetes.io/hostname: airlock-whoami.internal.axiom.lucasfehres.nl,davmail.internal.axiom.lucasfehres.nl
     listeners:
         - name: passthrough
           protocol: TLS

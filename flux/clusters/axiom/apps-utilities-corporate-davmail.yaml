@@ -4,6 +4,10 @@ metadata:
     name: apps-utilities-corporate-davmail
     namespace: flux-system
 spec:
+    dependsOn:
+        # the network policy and gateway have to exist before the desktop does
+        - name: infrastructure-airlock
+        - name: infrastructure-cert-manager-issuer
     interval: 10m
     sourceRef:
         kind: GitRepository

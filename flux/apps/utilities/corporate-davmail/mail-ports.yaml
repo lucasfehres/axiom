@@ -1,0 +1,24 @@
+# Airlock closes every port except its own. Mail and calendar apps can't log in through a browser, so their ports stay
+# open. Never add 14500 here: that is the desktop, which has no login of its own.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: mail-ports
+spec:
+    endpointSelector:
+        matchLabels:
+            app: corporate-davmail
+    ingress:
+        # not just `world`, as the load balancer addresses are often forwarded by another node
+        - fromEntities:
+              - all
+          toPorts:
+              - ports:
+                    - port: "1143" # IMAP
+                      protocol: TCP
+                    - port: "1025" # SMTP
+                      protocol: TCP
+                    - port: "1080" # CalDAV
+                      protocol: TCP
+                    - port: "1389" # LDAP
+                      protocol: TCP

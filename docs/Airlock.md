@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phase 1 is built**, with a `whoami` test app. Everything from phase 2 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phase 1 is built**, with a `whoami` test app and DavMail's web desktop behind it. Everything from phase 2 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -391,7 +391,7 @@ Each phase is useful on its own.
 | # | Build | Done when |
 | --- | --- | --- |
 | 0 | Local Envoy with a test CA, then a `whoami` Pod on the cluster | All tests below pass |
-| 1 | **Built:** gateway, network lock, enrolment CLI, sidecar component, `whoami`. **Next:** DavMail's web desktop | DavMail opens with the YubiKey only, and `10.67.3.4:14500` no longer answers |
+| 1 | **Built:** gateway, network lock, enrolment CLI, sidecar component, `whoami`, DavMail's web desktop | DavMail opens with the YubiKey only, and `10.67.3.4:14500` no longer answers |
 | 2 | SPIFFE driver, cert-manager approver change, `:9443`, `egress` | Two workloads talk with ServiceAccount identity |
 | 3 | CRDs, controller, Kyverno injection, namespace floor | The hand-written config is gone |
 | 4 | NixOS module for GitLab and Plane | Port 80 is closed on both VMs |

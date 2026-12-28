@@ -1,5 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: davmail
 resources:
     - namespace.yaml
     - service.yaml
@@ -8,3 +9,13 @@ resources:
     - httproute.yaml
     - certificate.yaml
     - certificate-secret.yaml
+    - airlock-certificate.yaml
+    - airlock-route.yaml
+    - mail-ports.yaml
+components:
+    - ../../../components/airlock
+configMapGenerator:
+    - name: airlock-envoy
+      files:
+          - envoy.yaml
+          - tls.yaml

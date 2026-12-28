@@ -9,9 +9,6 @@ spec:
     selector:
         app: corporate-davmail
     ports:
-        - name: xpra-web
-          port: 14500
-          targetPort: 14500
         # iPhone compatibility
         - name: imap
           port: 143

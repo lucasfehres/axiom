@@ -3,6 +3,8 @@ kind: StatefulSet
 metadata:
     name: corporate-davmail
     namespace: davmail
+    labels:
+        airlock.axiom.lucasfehres.nl/inject: "true"
 spec:
     serviceName: corporate-davmail
     replicas: 1
