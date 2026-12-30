@@ -1,18 +1,25 @@
-//! Enrols YubiKeys for Airlock, see docs/Airlock.md
+//! Enrols YubiKeys and provisions tunnels for Airlock, see docs/Airlock.md
 
 mod attestation;
 mod ca;
 mod device;
 
-use anyhow::{Result, ensure};
+use airlock_tunnel::certificate::Grant;
+use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use device::{CaSlot, Device};
-use std::{fs, io, path::PathBuf};
+use rcgen::{KeyPair, PublicKeyData};
+use std::{
+    fs,
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+};
 
 const PEOPLE_SLOT: &str = "9a";
 
 #[derive(Parser)]
-#[command(about = "Enrols YubiKeys for Airlock (docs/Airlock.md)")]
+#[command(about = "Enrols YubiKeys and provisions tunnels for Airlock (docs/Airlock.md)")]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -63,6 +70,32 @@ enum Cmd {
         /// Destroy the key that is in the slot, and create a new one
         #[arg(long, conflicts_with = "existing_key")]
         replace_key: bool,
+    },
+    /// Make a certificate that lets an app outside the cluster serve a hostname through Airlock
+    Provision {
+        /// First part of the hostname: `hello` becomes hello.apps.internal.axiom.lucasfehres.nl
+        name: String,
+        /// Group at the login site that may open the app, can be repeated [default: admin, unless there is a --user]
+        #[arg(long)]
+        group: Vec<String>,
+        /// Username that may open the app, can be repeated
+        #[arg(long)]
+        user: Vec<String>,
+        /// Serial number of the CA YubiKey
+        #[arg(long)]
+        ca_device: u32,
+        /// Slot of the CA key
+        #[arg(long, value_enum, default_value = "9c")]
+        ca_slot: CaSlot,
+        /// The CA certificate that ca-init wrote
+        #[arg(long, default_value = "flux/components/airlock/people-hardware.pem")]
+        ca: PathBuf,
+        /// Days until the certificate expires
+        #[arg(long, default_value_t = 365)]
+        days: i64,
+        /// Where to write the certificate and its private key [default: <name>.tunnel.pem, which Git ignores]
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Check the attestation of a key that is already on a YubiKey, and print its pin
     Verify {
@@ -156,6 +189,45 @@ fn main() -> Result<()> {
                 key.key_type,
                 key.firmware
             );
+        }
+        Cmd::Provision {
+            name,
+            mut group,
+            user,
+            ca_device,
+            ca_slot,
+            ca,
+            days,
+            out,
+        } => {
+            if group.is_empty() && user.is_empty() {
+                group.push("admin".into());
+            }
+            let grant = Grant::new(&name, group, user)?;
+            let ca_pem = fs::read_to_string(&ca).with_context(|| format!("can't read {}", ca.display()))?;
+            let out = out.unwrap_or_else(|| format!("{name}.tunnel.pem").into());
+            ensure!(!out.exists(), "{} already exists", out.display());
+
+            let key = KeyPair::generate()?;
+            let spki = key.subject_public_key_info();
+            let ca_key = Device::wait_for(ca_device, "CA")?;
+            let ca_key = ca_key.signer(ca_slot, &ca_key.attest(ca_slot.name())?)?;
+            let pem = ca::issue_tunnel(&ca_pem, ca_key, &grant, &spki, days)?;
+
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&out)
+                .with_context(|| format!("can't create {}", out.display()))?;
+            file.write_all((pem + &key.serialize_pem()).as_bytes())?;
+            println!(
+                "Wrote the certificate and its private key to {}. Keep it secret.",
+                out.display()
+            );
+            println!("Whatever serves with it appears at https://{}", grant.host());
+            println!("To revoke it, add this to flux/apps/utilities/airlock-tunnels/revoked.txt:\n");
+            println!("{} {name}", ca::pin(&spki));
         }
         Cmd::Verify { device, slot } => {
             let key = Device::wait_for(device, "")?.attest(&slot)?;

@@ -1,0 +1,17 @@
+# Apps dial in here. flux/infrastructure/airlock already allows the port for people.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+    name: tunnels
+spec:
+    endpointSelector:
+        matchLabels:
+            app: relay
+    ingress:
+        # airlock-gateway
+        - fromEntities:
+              - ingress
+          toPorts:
+              - ports:
+                    - port: "9443"
+                      protocol: TCP

@@ -1,0 +1,29 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+    name: apps
+spec:
+    parentRefs:
+        - name: airlock-gateway
+          namespace: kube-system
+    hostnames:
+        - "*.apps.internal.axiom.lucasfehres.nl"
+    rules:
+        - backendRefs:
+              - name: relay
+                port: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+    name: tunnels
+spec:
+    parentRefs:
+        - name: airlock-gateway
+          namespace: kube-system
+    hostnames:
+        - tunnel.internal.axiom.lucasfehres.nl
+    rules:
+        - backendRefs:
+              - name: relay
+                port: 9443

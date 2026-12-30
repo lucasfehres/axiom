@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: relay
+    labels:
+        airlock.axiom.lucasfehres.nl/inject: "true"
+spec:
+    # Not more than one: a request has to arrive at the Pod that the app is connected to
+    replicas: 1
+    selector:
+        matchLabels:
+            app: relay
+    template:
+        metadata:
+            labels:
+                app: relay
+        spec:
+            automountServiceAccountToken: false
+            containers:
+                - name: relay
+                  # built from airlock/ by .github/workflows/build.yaml
+                  image: ghcr.io/lucasfehres/axiom-utility-airlock-relay:latest
+                  imagePullPolicy: Always
+                  env:
+                      - name: AIRLOCK_REVOKED
+                        value: /etc/airlock-relay/revoked.txt
+                  resources:
+                      requests:
+                          cpu: 10m
+                          memory: 16Mi
+                      limits:
+                          memory: 256Mi
+                  securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                          drop:
+                              - ALL
+                  volumeMounts:
+                      # no subPath, as those never see updates
+                      - name: revoked
+                        mountPath: /etc/airlock-relay
+                        readOnly: true
+            volumes:
+                - name: revoked
+                  configMap:
+                      name: airlock-revoked

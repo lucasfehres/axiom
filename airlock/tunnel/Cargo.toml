@@ -1,0 +1,50 @@
+[package]
+name = "airlock-tunnel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Serves an Axum or Tower app through Airlock, without listening on a port (docs/Airlock.md)"
+
+[features]
+default = ["client"]
+# without it, only what a tunnel's certificate says, for the CLI and the relay
+client = [
+    "dep:http",
+    "dep:http-body",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:rustls",
+    "dep:tokio",
+    "dep:tokio-rustls",
+    "dep:tower",
+    "dep:tracing",
+    "dep:webpki-roots",
+]
+
+[dependencies]
+thiserror = "2"
+x509-parser = "0.18"
+
+http = { version = "1", optional = true }
+http-body = { version = "1", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1.6", features = ["client", "http1", "http2", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+# aws-lc-rs rather than ring, as it has the quantum-safe key exchange
+rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"], optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
+tracing = { version = "0.1", optional = true }
+webpki-roots = { version = "1", optional = true }
+
+[dev-dependencies]
+axum = { version = "0.8", features = ["ws"] }
+rcgen = "0.14"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tracing-subscriber = "0.3"
+
+[[example]]
+name = "hello"
+required-features = ["client"]

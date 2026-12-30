@@ -1,6 +1,6 @@
 # Airlock
 
-Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop, Prometheus, Alertmanager, Thanos, Loki, Ceph's dashboard, vrh and a test app behind them. Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
+Design for putting authentication and HTTPS in front of plain-HTTP workloads, without changing them. Status: **phases 1 and 2 are built**: YubiKey certificates, with a test app behind them, and passkeys, with DavMail's web desktop, Prometheus, Alertmanager, Thanos, Loki, Ceph's dashboard, vrh and a test app behind them. Apps outside the cluster can [dial in](#serve-an-app-from-outside-the-cluster). Everything from phase 3 on is a design. Items marked _unproven_ still have to be tested.
 
 ## Summary
 
@@ -21,8 +21,9 @@ Design for putting authentication and HTTPS in front of plain-HTTP workloads, wi
 | `flux/apps/authentication/rauthy/`, `rauthy-postgres/` | The login site for passkeys, `auth.lucasfehres.nl`, and its database |
 | `flux/components/airlock-passkey/` | The sidecar for apps that people open with a passkey |
 | `flux/apps/utilities/airlock-whoami-passkey/` | Test app with a passkey, and the example to copy for such apps |
-| `airlock/` | Rust CLI that enrols YubiKeys |
-| `ci/chainsaw/airlock/`, `ci/chainsaw/airlock-passkey/` | Integration tests, with software keys, and up to the login page |
+| `flux/apps/utilities/airlock-tunnels/` | Where apps outside the cluster dial in |
+| `airlock/` | Rust CLI that enrols YubiKeys and provisions tunnels, with the client library in `tunnel/` and the relay in `relay/` |
+| `ci/chainsaw/airlock/`, `airlock-passkey/`, `airlock-tunnels/` | Integration tests, with software keys, up to the login page, and with a stand-in for the login site |
 
 ### Enrol a YubiKey
 
@@ -94,6 +95,69 @@ Three ways around that Pod remain:
 Don't put qBittorrent behind a passkey: a phone app uses its API.
 
 To lock someone out, disable their account in Rauthy. Logging out at the login site ends the sessions of all apps too. Apps notice when their token is renewed, which is at most an hour later. Restarting an app's Pod ends all its sessions at once.
+
+### Serve an app from outside the cluster
+
+A Rust app can appear at `https://<name>.apps.internal.axiom.lucasfehres.nl` without listening on a port. It connects out to Airlock with a certificate, and that certificate decides its hostname and who may open it. Nothing has to change in Git or in Rauthy per app.
+
+Make the certificate, from the root of this repository:
+
+```sh
+nix-shell airlock/shell.nix
+cargo run --manifest-path airlock/Cargo.toml -- provision <name> --ca-device <CA serial>
+```
+
+Add `--ca-slot 82` if the CA is in that slot. The YubiKey asks for its PIN and a touch. This writes `<name>.tunnel.pem`, with the certificate and its private key. Copy that to the app and keep it secret: whoever has it can serve that hostname.
+
+| Option | Who gets in |
+| --- | --- |
+| (none) | The group `admin` |
+| `--group <group>` | A group in Rauthy. Can be repeated. |
+| `--user <username>` | One person. Can be repeated. |
+
+Matching any of them is enough. Everyone has to log in with a passkey first, and there is no option for a public app. `--days` sets how long the certificate is valid (365 by default, 825 at most). To change who gets in, or to renew, provision again with another `--out`, and restart the app with the new file.
+
+In the app:
+
+```toml
+[dependencies]
+airlock-tunnel = { git = "https://github.com/lucasfehres/Axiom" }
+```
+
+```rust
+let app = axum::Router::new().route("/", axum::routing::get(|| async { "Hello" }));
+let identity = airlock_tunnel::Identity::from_pem_file("hello.tunnel.pem")?;
+airlock_tunnel::serve(identity, app).await?;
+```
+
+`serve` takes an Axum `Router` or any other Tower service. It reconnects by itself, and only returns when that is no use, such as when the certificate has expired. WebSockets work. `X-Airlock-User` has the username. Several copies of an app can use the same certificate, and share the requests.
+
+- **Reaching Airlock.** The app needs to reach `tunnel.internal.axiom.lucasfehres.nl:443`, which has a private address. So it has to be on the VPN, the home network, or another network that routes to it.
+- **Revoking.** Add the pin that `provision` printed to `flux/apps/utilities/airlock-tunnels/revoked.txt`. An app that is connected can stay for up to an hour, unless you restart the Pod.
+- **One login for all of them.** Rauthy only accepts callback addresses that it knows, so the login goes through `login.apps.internal.axiom.lucasfehres.nl` and its cookies cover every app under `apps.internal`. They are removed before a request goes to an app, and an app can't set them in a response. Its JavaScript could still set such a cookie, which at worst logs a visitor in as someone else. So only provision apps that you trust.
+- **Restarts.** When the relay's Pod restarts, everyone logs in again, and apps are back within seconds.
+
+#### How it works
+
+```mermaid
+flowchart LR
+    U[Browser] -- TLS --> G[Airlock gateway<br/>SNI passthrough]
+    A[App, anywhere] -- mTLS, outgoing --> G
+    subgraph Pod
+        E[Envoy<br/>:8443 people, :9443 apps] <-- loopback --> R[Relay]
+    end
+    G --> E
+```
+
+1. The app opens a TLS 1.3 connection with its certificate. Envoy only accepts one from the CA with an identity under `spiffe://tunnels.axiom.lucasfehres.nl/`.
+2. The app asks to upgrade the connection to `airlock-tunnel`. Envoy adds the certificate, and the relay reads the hostname and rules from it. It refuses a revoked certificate, and anything in it that it doesn't know.
+3. From then on the roles are reversed: the app is an HTTP/2 server on the connection that it opened, and the relay is its client.
+4. People log in at Envoy like for any app with a passkey. The relay finds the tunnel for the hostname, checks the group or username, and passes the request on.
+5. After 45 minutes the app opens a new tunnel and lets the old one finish, as Envoy ends every connection after an hour.
+
+The CA is the one that signs people's certificates. That is safe in both directions: people need a pin in Git, and a tunnel needs an identity that `enroll` never gives.
+
+Envoy has reverse tunnels of its own. They aren't used here because, in 1.40, they continue without TLS after the handshake, and Envoy calls them experimental.
 
 ## What the cluster dictates
 

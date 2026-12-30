@@ -1,0 +1,26 @@
+# Serves apps outside the cluster that dial in with airlock-tunnel (docs/Airlock.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: airlock-tunnels
+resources:
+    - namespace.yaml
+    - default-deny.yaml
+    - network-policy.yaml
+    - deployment.yaml
+    - service.yaml
+    - certificate.yaml
+    - tlsroute.yaml
+components:
+    - ../../../components/airlock-passkey
+configMapGenerator:
+    - name: airlock-envoy
+      files:
+          - envoy.yaml
+          - tls.yaml
+          - tunnels.yaml
+    - name: airlock-revoked
+      files:
+          - revoked.txt
+      options:
+          # a fixed name, so that revoking one doesn't restart the Pod and disconnect every app
+          disableNameSuffixHash: true

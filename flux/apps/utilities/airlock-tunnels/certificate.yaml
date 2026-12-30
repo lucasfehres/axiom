@@ -1,0 +1,17 @@
+# A wildcard, as the apps' names are only known once they dial in. Its key is only in this namespace.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+    name: airlock-tls
+spec:
+    secretName: airlock-tls
+    dnsNames:
+        - "*.apps.internal.axiom.lucasfehres.nl"
+        - tunnel.internal.axiom.lucasfehres.nl
+    privateKey:
+        algorithm: ECDSA
+        size: 256
+        rotationPolicy: Always
+    issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt

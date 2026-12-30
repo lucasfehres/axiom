@@ -1,11 +1,17 @@
+[workspace]
+members = [".", "tunnel", "relay"]
+# plain `cargo run` stays the CLI
+default-members = ["."]
+
 [package]
 name = "airlock"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Enrols YubiKeys for Airlock (docs/Airlock.md)"
+description = "Enrols YubiKeys and provisions tunnels for Airlock (docs/Airlock.md)"
 
 [dependencies]
+airlock-tunnel = { path = "tunnel", default-features = false }
 anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }

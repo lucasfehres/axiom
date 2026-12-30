@@ -44,6 +44,10 @@ by_hand:
       algorithms: [SHA-256]
     - what: Keys that the Airlock CLI creates and signs with (airlock/src), limited to what YubiKeys support
       algorithms: [ECDSA-256, SHA-256]
+    - what: Certificates of apps that dial in to Airlock, and the pins in airlock-tunnels/revoked.txt (airlock/src)
+      algorithms: [ECDSA-256, SHA-256]
+    - what: TLS of apps that dial in to Airlock (airlock/tunnel), TLS 1.3 only. rustls offers more, but Envoy only takes these
+      algorithms: [X25519MLKEM768, X25519, ECDSA-256]
     - what: Tokens from Airlock's login site (flux/apps/authentication/rauthy/bootstrap/clients.json)
       algorithms: [Ed25519]
     - what: Passwords at Airlock's login site (128 MiB, 4 rounds, 8 lanes; Rauthy's default)

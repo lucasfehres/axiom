@@ -1,0 +1,2 @@
+# Certificates that can no longer serve an app, by the pin that `airlock provision` printed. An app that is connected
+# keeps its connection for up to an hour, unless you restart the airlock-tunnels Pod.

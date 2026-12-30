@@ -70,9 +70,9 @@ ci-test-ceph:
         echo "::warning::skipped the Ceph block tests, as the host has no rbd kernel module"
     fi
 
-# Test and lint the YubiKey enrolment CLI (needs `nix-shell airlock/shell.nix`)
+# Test and lint the Airlock CLI, relay and client library (needs `nix-shell airlock/shell.nix`)
 airlock-test:
-    cd airlock && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+    cd airlock && cargo fmt --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace
 
 # Delete the kind cluster (and the Ceph loop device)
 ci-kind-down:

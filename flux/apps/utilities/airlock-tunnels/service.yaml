@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+    name: relay
+spec:
+    selector:
+        app: relay
+    ports:
+        - name: airlock
+          port: 8443
+          targetPort: 8443
+        - name: tunnels
+          port: 9443
+          targetPort: 9443

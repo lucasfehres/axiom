@@ -8,7 +8,7 @@ Three layers, all driven by `just` recipes inside the Nix shell (`shell.nix`), s
 | `just ci-kind-up` | 2 | Creates a kind cluster, installs the hand-applied CRDs and Flux, and reconciles `flux/clusters/ci` |
 | `just ci-test` | 3 | Runs the Chainsaw tests in `ci/chainsaw/` against that cluster |
 | `just ci-kind-down` | | Deletes the kind cluster |
-| `just airlock-test` | | Lints and tests the Rust CLI in `airlock/`, in its own shell: `nix-shell airlock/shell.nix --run 'just airlock-test'` |
+| `just airlock-test` | | Lints and tests the Rust CLI, relay and client library in `airlock/`, in its own shell: `nix-shell airlock/shell.nix --run 'just airlock-test'` |
 
 Run them locally the same way: `nix-shell --run 'just ci-lint'`. `ci-kind-up` needs Docker and, unless `CI_GIT_URL`/`CI_GIT_REF`/`CI_GIT_COMMIT` are set, reconciles your current branch from `origin`, so push it first. The repo must be readable without credentials, since the CI GitRepository has no `secretRef`.
 
@@ -19,6 +19,8 @@ A small subset of the production cluster that runs on kind: cert-manager, Kyvern
 `ci/chainsaw/airlock/` deploys Airlock's test app from `flux/apps/utilities/airlock-whoami` (see `docs/Airlock.md`) with software keys instead of YubiKeys. Production uses Cilium for its gateway and network policy, which kind doesn't have, so the test replaces those with Traefik and a `NetworkPolicy`; `flux/infrastructure/airlock` itself is only linted. Traefik's passthrough depends on the TLSRoute CRD, so this also catches Gateway API upgrades that break it.
 
 `ci/chainsaw/airlock-passkey/` does the same for the passkey level: the login site from `flux/apps/authentication/rauthy` with the test app from `flux/apps/utilities/airlock-whoami-passkey`. It stops at the login page, as logging in needs a browser and a passkey. The login site's database runs on CloudNativePG as in production, but on kind's own storage and without backups.
+
+`ci/chainsaw/airlock-tunnels/` tests apps that dial in (`flux/apps/utilities/airlock-tunnels`). It builds the relay and an example app from `airlock/` with Docker, loads them into kind, and logs in for real, with nginx and self-made tokens as the login site. It shares the namespace `rauthy` with `airlock-passkey`, so it doesn't run at the same time as other tests.
 
 `ci/chainsaw/tracing/` sends a request through Traefik and looks for its trace in Tempo and its ID in the access log, neither of which may contain the URL's query. Airlock's traces and the Grafana links between traces and logs aren't tested.
 

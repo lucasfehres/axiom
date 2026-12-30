@@ -1,5 +1,6 @@
 //! The hardware people CA: certificates for keys that are proven to be on a YubiKey.
 
+use airlock_tunnel::certificate::Grant;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use rcgen::{
@@ -26,13 +27,36 @@ pub fn create(key: &impl SigningKey) -> Result<String> {
 /// Signs a client certificate. The caller must have verified the key's attestation.
 pub fn issue(ca_pem: &str, ca_key: impl SigningKey, name: &str, spki: &[u8], days: i64) -> Result<String> {
     check_name(name)?;
-    ensure!((1..=825).contains(&days), "the validity must be between 1 and 825 days");
+    let id = SanType::URI(format!("{IDENTITY_PREFIX}{name}").try_into()?);
+    sign(ca_pem, ca_key, name, vec![id], spki, days)
+}
 
+/// Signs a client certificate for an app outside the cluster, that says which hostname it gets and who may open it.
+/// It has no name that Airlock accepts from a person, and people also need a pin in Git.
+pub fn issue_tunnel(ca_pem: &str, ca_key: impl SigningKey, grant: &Grant, spki: &[u8], days: i64) -> Result<String> {
+    let host = grant.host();
+    let mut names = vec![SanType::DnsName(host.as_str().try_into()?)];
+    for uri in grant.uris() {
+        names.push(SanType::URI(uri.try_into()?));
+    }
+    // a common name has at most 64 characters, which a hostname can exceed
+    sign(ca_pem, ca_key, "Airlock tunnel", names, spki, days)
+}
+
+fn sign(
+    ca_pem: &str,
+    ca_key: impl SigningKey,
+    common_name: &str,
+    names: Vec<SanType>,
+    spki: &[u8],
+    days: i64,
+) -> Result<String> {
+    ensure!((1..=825).contains(&days), "the validity must be between 1 and 825 days");
     check_belongs(ca_pem, &ca_key.subject_public_key_info())?;
 
     let mut params = CertificateParams::default();
-    params.distinguished_name.push(DnType::CommonName, name);
-    params.subject_alt_names = vec![SanType::URI(format!("{IDENTITY_PREFIX}{name}").try_into()?)];
+    params.distinguished_name.push(DnType::CommonName, common_name);
+    params.subject_alt_names = names;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
     valid_for(&mut params, days);
@@ -119,6 +143,21 @@ mod tests {
         );
         let eku = cert.extended_key_usage().unwrap().unwrap();
         assert!(eku.value.client_auth && !eku.value.server_auth && !eku.value.any);
+    }
+
+    #[test]
+    fn issues_a_tunnel_certificate_that_airlock_can_read() {
+        let (ca_key, key) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+        let ca_pem = create(&ca_key).unwrap();
+        let grant = Grant::new("hello", vec!["admin".into()], vec!["lucasf".into()]).unwrap();
+        let pem = issue_tunnel(&ca_pem, &ca_key, &grant, &key.subject_public_key_info(), 365).unwrap();
+
+        let (_, cert) = parse_x509_pem(pem.as_bytes()).unwrap();
+        let cert = cert.parse_x509().unwrap();
+        assert_eq!(Grant::from_certificate(&cert).unwrap(), grant);
+        assert!(!cert.is_ca());
+        let san = cert.subject_alternative_name().unwrap().unwrap();
+        assert!(!format!("{san:?}").contains(IDENTITY_PREFIX));
     }
 
     #[test]

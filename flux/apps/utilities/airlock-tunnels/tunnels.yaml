@@ -1,0 +1,14 @@
+resources:
+    - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+      name: tunnels
+      validation_context:
+          # The CA that also signs people's certificates. People need a pin as well, and an app needs the URI below, so
+          # neither can use the other's.
+          trusted_ca:
+              filename: /etc/airlock/people/people-hardware.pem
+          watched_directory:
+              path: /etc/airlock/people
+          match_typed_subject_alt_names:
+              - san_type: URI
+                matcher:
+                    prefix: spiffe://tunnels.axiom.lucasfehres.nl/

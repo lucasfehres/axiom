@@ -1,0 +1,9 @@
+# The policy in flux/infrastructure/airlock only covers Pods with the inject label. This also closes Pods that lost it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+    name: default-deny
+spec:
+    podSelector: {}
+    policyTypes:
+        - Ingress

@@ -1,0 +1,27 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+    name: airlock-tunnels
+spec:
+    # has a stand-in for the login site in the namespace that airlock-passkey puts the real one in
+    concurrent: false
+    # the app brings its own namespace, as in production
+    namespace: airlock-tunnels
+    steps:
+        - try:
+              - script:
+                    timeout: 20m
+                    content: ./test.sh
+          catch:
+              - script:
+                    content: |
+                        kubectl get pods,certificates,gateways,tlsroutes -n airlock-tunnels
+                        kubectl logs -n airlock-tunnels deploy/relay --all-containers --tail=50
+                        kubectl logs -n airlock-tunnels hello --tail=50
+                        kubectl logs -n rauthy login --tail=50
+          finally:
+              - script:
+                    content: |
+                        kubectl delete namespace airlock-tunnels rauthy --ignore-not-found
+                        kubectl delete clusterissuer ci-airlock-tunnels --ignore-not-found
+                        kubectl delete certificate,secret ci-airlock-tunnels -n cert-manager --ignore-not-found
